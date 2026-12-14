@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jump-Aholics booking trial</title>
+<meta name="claude:search" content="A trial booking app for a rebounding fitness franchise with three roles: franchise owner, studio owners and attendees. Attendees register with consent and liability tick boxes, book hourly classes and log health updates; owners run registers and payments; the franchise dashboard shows weekly reports per studio. Dark navy and orange mobile app layout, like a gym class booking system.">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#1b1c36">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Jump-Aholics">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+:root{color-scheme:dark;--bg:#151629;--card:#1f2140;--line:#2f3260;--ink:#f3f3f7;--mute:#9aa0c3;--or:#ff6b35;--cy:#2fd3f0;--ok:#3ccf7d;--bad:#ff5a5a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0 0 .6rem;line-height:1.15}h2{font-size:1.35rem}h3{font-size:1.05rem}
+button,input,select,textarea{font:inherit;font-size:16px}
+button{cursor:pointer;border:0;border-radius:10px;padding:.65rem 1rem;min-height:44px;background:var(--or);color:#fff;font-weight:600}
+button.sec{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
+button.sm{min-height:36px;padding:.35rem .7rem;font-size:.9rem}
+button:disabled{background:#33365a;color:var(--mute);cursor:not-allowed;border:0}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--cy);outline-offset:2px}
+input,select,textarea{width:100%;padding:.7rem .8rem;border-radius:10px;border:1.5px solid var(--line);background:#14152a;color:var(--ink)}
+label{display:block;font-size:.85rem;color:var(--mute);margin:.7rem 0 .25rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1rem;margin-bottom:.8rem}
+.row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}.sp{flex:1}
+.mute{color:var(--mute);font-size:.88rem}.tag{display:inline-block;font-size:.75rem;padding:.1rem .45rem;border-radius:6px;background:#2a2d55;color:var(--mute)}
+.warn{color:#ffc04d;font-weight:700}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{padding:.45rem .5rem;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{color:var(--mute);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{position:sticky;top:0;z-index:10;background:#1b1c36;border-bottom:1px solid var(--line);padding:.6rem 1rem}
+header img{width:38px;height:38px;border-radius:9px}
+.trial{background:#2a1a12;color:#ffcfb8;font-size:.85rem;padding:.45rem 1rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.trial select{width:auto;padding:.3rem .5rem;font-size:.85rem;background:#1b1c36}
+.trial button{min-height:32px;padding:.2rem .6rem;font-size:.8rem;background:transparent;border:1px solid #ffcfb8;color:#ffcfb8}
+main{max-width:860px;margin:0 auto;padding:1rem 1rem 6rem}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#1b1c36;border-top:1px solid var(--line);z-index:10}
+nav button{flex:1;background:none;color:var(--mute);border-radius:0;font-weight:500;font-size:.85rem}
+nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.35rem;margin:.6rem 0 1rem}
+.day{background:var(--card);border:2px solid transparent;border-radius:10px;padding:.45rem .1rem;text-align:center;color:var(--ink);min-height:58px;font-weight:500}
+.day b{display:block;font-size:1.15rem}.day small{font-size:.68rem;color:var(--mute)}
+.day.on{border-color:var(--or)}.day.today{box-shadow:inset 0 0 0 1px var(--cy)}.day.closed{opacity:.4}
+.slot{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.75rem .9rem}
+.slot .t{font-weight:700;color:var(--cy);min-width:6.5rem}
+.bar{height:6px;border-radius:3px;background:#2a2d55;overflow:hidden;margin-top:.3rem}.bar i{display:block;height:100%;background:var(--or)}
+.att{display:flex;gap:.4rem;align-items:center;padding:.35rem 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.yes{background:var(--ok)}.no{background:var(--bad)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.6rem;margin-bottom:1rem}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem}.stat b{display:block;font-size:1.7rem;color:var(--or);line-height:1.1}
+.waiver{max-height:200px;overflow-y:auto;background:#14152a;border:1.5px solid var(--line);border-radius:10px;padding:.7rem .9rem;font-size:.88rem}
+.waiver ol{padding-left:1.2rem;margin:.4rem 0}
+.chk{display:flex;gap:.6rem;align-items:flex-start;margin:.7rem 0;font-size:.92rem;color:var(--ink)}
+.chk input{width:22px;height:22px;flex:none;margin-top:2px}
+.err{color:var(--bad);font-size:.9rem;margin-top:.5rem}
+.toast{position:fixed;top:1rem;left:50%;transform:translateX(-50%);background:var(--cy);color:#0d0e1c;padding:.7rem 1.1rem;border-radius:10px;font-weight:600;z-index:50;max-width:92vw;display:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:1rem;z-index:40}
+.modal .card{max-width:480px;width:100%;max-height:90vh;overflow-y:auto}
+.login{max-width:420px;margin:1.5rem auto}
+.login .logo{display:block;width:120px;height:120px;border-radius:24px;margin:0 auto 1rem;box-shadow:0 10px 40px rgba(255,107,53,.25)}
+.hist{border-left:3px solid var(--line);padding:.3rem 0 .3rem .7rem;margin:.4rem 0}.hist.orig{border-color:var(--cy)}
+</style>
+<div class="trial" id="trialBar"><b>Trial</b> · sample data · view as:
+  <select id="switcher" aria-label="Switch account"></select>
+  <button id="resetBtn">Reset sample data</button>
+</div>
+<header id="hdr" class="row" hidden>
+  <img id="hlogo" alt="SA Jump-Aholics logo">
+  <div class="sp"><b>Jump-Aholics</b><div class="mute" id="hsub"></div></div>
+  <button class="sec sm" id="logoutBtn">Log out</button>
+</header>
+<main id="view"></main>
+<nav id="tabs" hidden></nav>
+<div class="toast" id="toast"></div>
+<div class="modal" id="modal"><div class="card" id="modalBody"></div></div>
+
+<script>
+{
+const LOGO='data:image/jpeg;base64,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';
+const HOURS=[5,6,7,8,9,10,11,12,13,14,15,16,17,18];
+const DAYN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const WAIVER_V=1;
+const WAIVER_HTML=`<b>SA Jump-Aholics – Liability Waiver and Health Declaration (v1)</b><ol>
+<li><b>Voluntary participation.</b> I take part in rebounding classes voluntarily and understand that exercise on rebounders carries a risk of injury, including falls, strains and the worsening of existing health conditions.</li>
+<li><b>Health disclosure.</b> I confirm that I have told the studio owner about every health condition, injury, pregnancy, medication or physical limitation that may affect my ability to exercise safely, either before joining or at the time of joining.</li>
+<li><b>Release of liability.</b> To the extent the law allows, I agree that SA Jump-Aholics, the franchise, the studio and the studio owner and staff are not liable for any injury, illness, loss or damage to me or my property that results from my participation, or from any health condition I did not disclose.</li>
+<li><b>New or changed conditions.</b> I will report any new health risk, injury or change in my health directly to the studio owner before my next class, by adding a health update in the app. The studio owner may then plan a suitable, safe alternative for me, or ask for a letter from my physician before I continue.</li>
+<li><b>Medical advice.</b> I understand that the studio does not give medical advice and that I should consult a physician if I am unsure whether rebounding is safe for me.</li>
+<li><b>Personal belongings.</b> The studio is not responsible for the loss of, or damage to, personal belongings brought to the studio.</li></ol>`;
+const MEMBERSHIP_CLAUSE='My membership continues month to month like a gym membership. I must give one calendar month\'s written notice (through the app) to cancel, and I remain liable for payment during the notice period.';
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const dk=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseDk=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const monday=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());const w=(x.getDay()+6)%7;return addDays(x,-w)};
+const fmtD=d=>d.toLocaleDateString('en-ZA',{weekday:'short',day:'numeric',month:'short'});
+const fmtDT=iso=>new Date(iso).toLocaleString('en-ZA',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+const slotLbl=h=>`${pad(h)}:00 – ${pad(h+1)}:00`;
+const uid=()=>Math.random().toString(36).slice(2,10);
+const R=n=>'R'+Number(n).toLocaleString('en-ZA');
+
+// ---------- SA ID ----------
+function luhnOk(s){let sum=0;for(let i=0;i<s.length;i++){let d=+s[s.length-1-i];if(i%2){d*=2;if(d>9)d-=9}sum+=d}return sum%10===0}
+function validSAID(id){if(!/^\d{13}$/.test(id))return false;const yy=+id.slice(0,2),mm=+id.slice(2,4),dd=+id.slice(4,6);const nowYY=new Date().getFullYear()%100;const y=(yy<=nowYY?2000:1900)+yy;const d=new Date(y,mm-1,dd);if(d.getMonth()!==mm-1||d.getDate()!==dd)return false;return luhnOk(id)}
+function makeID(yymmdd,seq){const base=yymmdd+String(seq).padStart(4,'0')+'08';for(let c=0;c<10;c++)if(luhnOk(base+c))return base+c}
+
+// ---------- data ----------
+let DB,me=null,tab=null,selDay=dk(new Date()),weekOff=0,bookStudio=null,dashStudio='all',dashWeek=0,openMember=null;
+const KEY='ja_trial_v1';
+function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
+function load(){try{const s=localStorage.getItem(KEY);if(s){DB=JSON.parse(s);return}}catch(e){}DB=seed();save()}
+function seed(){
+  let r=7;const rnd=()=>(r=(r*9301+49297)%233280)/233280;
+  const now=new Date().toISOString();
+  const db={studios:[],users:[],bookings:[],payments:[],links:[],alerts:[]};
+  const S=[['springs','Springs','Springs','Marelize','Botha','0821110001'],['benoni','Benoni Lakeside','Benoni','Chantel','Nel','0821110002'],['pta','Pretoria East','Pretoria','Liezl','Pretorius','0821110003']];
+  db.users.push({id:'u_ilse',role:'franchise',name:'Ilse',surname:'(Franchise)',username:'ilse',email:'ilse@example.co.za',password:'demo1234',phone:'0820000000'});
+  S.forEach(([k,name,town,on,os,ph],i)=>{
+    db.studios.push({id:'s_'+k,name,town,ownerId:'u_o_'+k,spots:10,closedDays:[0],slotsOff:[12,13],packs:[
+      {id:uid(),name:'Weekly 3 classes',period:'week',classes:3,price:250+i*20},
+      {id:uid(),name:'Monthly 12 classes',period:'month',classes:12,price:850+i*50},
+      {id:uid(),name:'Monthly unlimited',period:'month',classes:99,price:1100+i*50}]});
+    db.users.push({id:'u_o_'+k,role:'owner',studioId:'s_'+k,name:on,surname:os,username:'owner.'+k,email:`${k}@example.co.za`,password:'demo1234',phone:ph});
+  });
+  db.links.push({a:'s_springs',b:'s_benoni',status:'linked'});
+  const people=[['Anna','van Wyk'],['Bianca','Steyn'],['Carmen','Dlamini'],['Danielle','Smit'],['Elna','Fourie'],['Faith','Mokoena'],['Gerda','Venter'],['Hanli','Kruger'],['Ilze','Coetzee'],['Joyce','Ndlovu'],['Karin','du Toit'],['Lerato','Mahlangu']];
+  const health=['None','Lower back strain 2025 – avoid deep squats','None','Pregnant, 14 weeks – doctor\'s letter on file','Asthma – carries inhaler','None','Knee replacement (left) 2023','None','None','High blood pressure – on medication','None','None'];
+  people.forEach(([n,s],i)=>{
+    const st=db.studios[i%3];const pk=st.packs[i%3];
+    const joined=addDays(new Date(),-60-i*3).toISOString();
+    db.users.push({id:'u_a'+i,role:'attendee',studioId:st.id,name:n,surname:s,username:n.toLowerCase(),email:`${n.toLowerCase()}@example.co.za`,password:'demo1234',
+      phone:'08'+(31000000+i*7311),idNumber:makeID(['880412','910723','950105','870630','930918','990211','760304','011120','850809','680527','920314','970702'][i],5000+i*37),
+      popiaAt:joined,waiverV:1,waiverAt:joined,membership:{packId:pk.id,startedAt:joined,noticeAt:null,endsAt:null},
+      health:[{at:joined,text:health[i],orig:true}]});
+  });
+  // bookings last week + this week
+  const atts=db.users.filter(u=>u.role==='attendee');
+  const today=new Date();
+  for(let w=-1;w<=0;w++){const m=monday(addDays(today,w*7));
+    atts.forEach(u=>{const st=db.studios.find(s=>s.id===u.studioId);const n=2+Math.floor(rnd()*2);
+      for(let k=0;k<n;k++){const day=addDays(m,Math.floor(rnd()*6));const hours=HOURS.filter(h=>!st.slotsOff.includes(h));const h=hours[Math.floor(rnd()*hours.length)];
+        const key=dk(day);if(db.bookings.some(b=>b.userId===u.id&&b.date===key&&b.hour===h))continue;
+        const start=new Date(day.getFullYear(),day.getMonth(),day.getDate(),h);
+        db.bookings.push({id:uid(),userId:u.id,studioId:st.id,date:key,hour:h,status:'booked',at:now,attended:start<today?(rnd()<.85):null});
+      }});
+  }
+  atts.forEach((u,i)=>{if(i%4!==3){const st=db.studios.find(s=>s.id===u.studioId);const pk=st.packs.find(p=>p.id===u.membership.packId);
+    [addDays(today,-7),today].forEach(d=>{const k=periodKey(pk,d);if(!db.payments.some(p=>p.userId===u.id&&p.key===k))db.payments.push({userId:u.id,key:k,amount:pk.price,at:now})})}});
+  return db;
+}
+const studio=id=>DB.studios.find(s=>s.id===id);
+const user=id=>DB.users.find(u=>u.id===id);
+const packOf=u=>{const st=studio(u.studioId);return st&&u.membership?st.packs.find(p=>p.id===u.membership.packId):null};
+function periodKey(pk,d){return pk&&pk.period==='week'?'W'+dk(monday(d)):'M'+dk(d).slice(0,7)}
+function isPaid(u,d){const pk=packOf(u);return DB.payments.some(p=>p.userId===u.id&&p.key===periodKey(pk,d))}
+const fullName=u=>u?`${u.name} ${u.surname}`:'?';
+const hasHealth=u=>u.health&&u.health.some(h=>h.text&&!/^none\.?$/i.test(h.text.trim()));
+const isOpen=(st,d,h)=>!st.closedDays.includes(d.getDay())&&!st.slotsOff.includes(h);
+const slotBk=(sid,key,h)=>DB.bookings.filter(b=>b.studioId===sid&&b.date===key&&b.hour===h&&b.status==='booked');
+const startOf=(key,h)=>{const d=parseDk(key);d.setHours(h);return d};
+const linkedStudios=sid=>DB.links.filter(l=>l.status==='linked'&&(l.a===sid||l.b===sid)).map(l=>l.a===sid?l.b:l.a);
+
+function alertOwner(sid,text){const st=studio(sid);DB.alerts.unshift({id:uid(),studioId:sid,text,at:new Date().toISOString()});DB.alerts=DB.alerts.slice(0,200);save();
+  const o=user(st.ownerId);toast(`WhatsApp alert sent to ${o?o.name:'studio owner'} (${st.name})`)}
+
+// ---------- ui helpers ----------
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',3200)}
+function modal(html){$('#modalBody').innerHTML=html;$('#modal').style.display='flex'}
+function closeModal(){$('#modal').style.display='none'}
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+function ask(msg,ok){modal(`<p>${esc(msg)}</p><div class="row"><button class="sec sp" data-a="close">Back</button><button class="sp" id="askOk">Yes, continue</button></div>`);$('#askOk').onclick=()=>{closeModal();ok()}}
+
+// ---------- auth screens ----------
+function loginView(){
+  $('#hdr').hidden=true;$('#tabs').hidden=true;
+  $('#view').innerHTML=`<div class="login"><img class="logo" src="${LOGO}" alt="SA Jump-Aholics logo">
+  <h1 style="text-align:center;color:var(--or)">Jump-Aholics</h1><p class="mute" style="text-align:center">Rebounding fitness studios</p>
+  <form id="lf" class="card"><label for="lu">Username or email</label><input id="lu" autocomplete="username" required>
+  <label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>
+  <div class="err" id="lerr"></div><button style="width:100%;margin-top:1rem">Sign in</button>
+  <p style="text-align:center;margin:.8rem 0 0"><a href="#" id="forgot" style="color:var(--cy)">Forgot password?</a></p></form>
+  <div class="card" style="text-align:center"><p class="mute" style="margin-top:0">New member?</p><button class="sec" id="toReg" style="width:100%">Create account</button></div>
+  <div class="card mute">Trial logins (password <b>demo1234</b>): <b>ilse</b> (franchise), <b>owner.springs</b>, <b>owner.benoni</b>, <b>owner.pta</b>, attendees <b>anna</b>, <b>bianca</b>, <b>danielle</b>… or use the switcher at the top.</div></div>`;
+  $('#lf').onsubmit=e=>{e.preventDefault();const q=$('#lu').value.trim().toLowerCase();const u=DB.users.find(u=>(u.username===q||u.email.toLowerCase()===q)&&u.password===$('#lp').value);
+    if(!u){$('#lerr').textContent='Incorrect username/email or password.';return}login(u.id)};
+  $('#toReg').onclick=regView;
+  $('#forgot').onclick=e=>{e.preventDefault();modal(`<h3>Reset password</h3><p class="mute">Enter the email address you registered with. We'll send you a link to choose a new password.</p><label for="fe">Email address</label><input id="fe" type="email"><div class="row" style="margin-top:1rem"><button class="sec sp" data-a="close">Cancel</button><button class="sp" id="fsend">Send reset link</button></div>`);
+    $('#fsend').onclick=()=>{closeModal();toast('If that email is registered, a reset link is on its way. (Trial: no email is sent.)')}};
+}
+function regView(){
+  $('#view').innerHTML=`<div class="login" style="max-width:520px"><h2 style="color:var(--or)">Join Jump-Aholics</h2>
+  <form id="rf" class="card" novalidate>
+  <div class="row"><div class="sp"><label for="rn">Name</label><input id="rn" autocomplete="given-name"></div><div class="sp"><label for="rs">Surname</label><input id="rs" autocomplete="family-name"></div></div>
+  <label for="rid">SA ID number</label><input id="rid" inputmode="numeric" maxlength="13" placeholder="13 digits">
+  <label for="rph">Contact number (WhatsApp)</label><input id="rph" type="tel" placeholder="082 123 4567" autocomplete="tel">
+  <label for="rem">Email address</label><input id="rem" type="email" autocomplete="email">
+  <label for="run">Username</label><input id="run" autocomplete="username">
+  <div class="row"><div class="sp"><label for="rpw">Password</label><input id="rpw" type="password" autocomplete="new-password"></div><div class="sp"><label for="rpw2">Confirm password</label><input id="rpw2" type="password" autocomplete="new-password"></div></div>
+  <label for="rst">Home studio</label><select id="rst">${DB.studios.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select>
+  <label for="rpk">Membership pack</label><select id="rpk"></select>
+  <label class="chk"><input type="checkbox" id="rmem"><span>${esc(MEMBERSHIP_CLAUSE)}</span></label>
+  <label for="rh">Health conditions or injuries (optional)</label>
+  <textarea id="rh" rows="3" placeholder="List any health conditions, injuries, pregnancy, medication or physical limitations your studio owner should know about. Write 'None' if not applicable."></textarea>
+  <p class="mute" style="margin:.3rem 0 0">This declaration is locked once you register. Later changes are added as dated health updates from your profile.</p>
+  <label class="chk"><input type="checkbox" id="rpop"><span>I confirm I have signed the Jump-Aholics POPIA consent form.</span></label>
+  <label>Liability waiver — please read</label><div class="waiver" tabindex="0">${WAIVER_HTML}</div>
+  <label class="chk"><input type="checkbox" id="rwv"><span>I have read, understood and accept the SA Jump-Aholics Liability Waiver and Health Declaration.</span></label>
+  <div class="err" id="rerr"></div>
+  <button style="width:100%;margin-top:.8rem">Create account</button></form>
+  <button class="sec" id="toLogin" style="width:100%">I already have an account</button></div>`;
+  const fillPk=()=>{$('#rpk').innerHTML=studio($('#rst').value).packs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${R(p.price)} per ${p.period}</option>`).join('')};
+  fillPk();$('#rst').onchange=fillPk;$('#toLogin').onclick=loginView;
+  $('#rf').onsubmit=e=>{e.preventDefault();const v=id=>$(id).value.trim();const err=m=>{$('#rerr').textContent=m;$('#rerr').scrollIntoView({block:'center'})};
+    const id=v('#rid').replace(/\s/g,''),un=v('#run').toLowerCase(),em=v('#rem').toLowerCase(),ph=v('#rph');
+    if(!v('#rn')||!v('#rs'))return err('Please enter your name and surname.');
+    if(!validSAID(id))return err('That SA ID number is not valid. Check all 13 digits.');
+    if(DB.users.some(u=>u.idNumber===id))return err('An account with this ID number already exists.');
+    if(!/^\+?\d[\d\s]{8,}$/.test(ph))return err('Please enter a valid contact number.');
+    if(!/^\S+@\S+\.\S+$/.test(em))return err('Please enter a valid email address.');
+    if(DB.users.some(u=>u.email.toLowerCase()===em))return err('That email address is already registered.');
+    if(un.length<3||!/^[a-z0-9._]+$/.test(un))return err('Username: at least 3 characters, letters, numbers, dots or underscores.');
+    if(DB.users.some(u=>u.username===un))return err('That username is taken.');
+    if($('#rpw').value.length<8)return err('Password must be at least 8 characters.');
+    if($('#rpw').value!==$('#rpw2').value)return err('Passwords do not match.');
+    if(!$('#rmem').checked)return err('Please accept the membership terms.');
+    if(!$('#rpop').checked)return err('Please confirm the POPIA consent form.');
+    if(!$('#rwv').checked)return err('Please accept the liability waiver.');
+    const t=new Date().toISOString();
+    const u={id:'u_'+uid(),role:'attendee',studioId:$('#rst').value,name:v('#rn'),surname:v('#rs'),idNumber:id,phone:ph,email:em,username:un,password:$('#rpw').value,
+      popiaAt:t,waiverV:WAIVER_V,waiverAt:t,membership:{packId:$('#rpk').value,startedAt:t,noticeAt:null,endsAt:null},health:[{at:t,text:v('#rh')||'None',orig:true}]};
+    DB.users.push(u);save();alertOwner(u.studioId,`New member: ${fullName(u)}${hasHealth(u)?' ⚠ health note':''}`);login(u.id)};
+}
+function login(id){me=user(id);try{localStorage.setItem(KEY+'_me',id)}catch(e){}tab={attendee:'book',owner:'schedule',franchise:'dash'}[me.role];bookStudio=me.studioId;render();fillSwitcher()}
+function logout(){me=null;try{localStorage.removeItem(KEY+'_me')}catch(e){}loginView();fillSwitcher()}
+$('#logoutBtn').onclick=logout;
+
+// ---------- shell ----------
+const TABS={attendee:[['book','Book'],['mine','My bookings'],['profile','Profile']],owner:[['schedule','Schedule'],['members','Members'],['settings','Studio settings']],franchise:[['dash','Dashboard'],['studios','Studios']]};
+function render(){
+  if(!me)return loginView();me=user(me.id);
+  $('#hdr').hidden=false;$('#tabs').hidden=false;$('#hlogo').src=LOGO;
+  const st=me.studioId?studio(me.studioId):null;
+  $('#hsub').textContent=`${fullName(me)} · ${me.role==='franchise'?'Franchise owner':(me.role==='owner'?'Studio owner':'Member')}${st?' · '+st.name:''}`;
+  $('#tabs').innerHTML=TABS[me.role].map(([k,l])=>`<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('');
+  ({book:bookView,mine:mineView,profile:profileView,schedule:scheduleView,members:membersView,settings:settingsView,dash:dashView,studios:studiosView})[tab]();
+}
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;openMember=null;render();scrollTo(0,0)}});
+document.addEventListener('click',e=>{if(e.target.closest('[data-a="close"]'))closeModal()});
+
+function weekStrip(st){
+  const m=monday(addDays(new Date(),weekOff*7));const today=dk(new Date());
+  return `<div class="row"><button class="sec sm" data-wk="-1" aria-label="Previous week">‹</button><b class="sp" style="text-align:center">${fmtD(m)} – ${fmtD(addDays(m,6))}</b><button class="sec sm" data-wk="1" aria-label="Next week">›</button></div>
+  <div class="days">${[0,1,2,3,4,5,6].map(i=>{const d=addDays(m,i),k=dk(d);const closed=st&&st.closedDays.includes(d.getDay());
+    return `<button class="day ${k===selDay?'on':''} ${k===today?'today':''} ${closed?'closed':''}" data-day="${k}"><small>${DAYN[d.getDay()]}</small><b>${d.getDate()}</b>${closed?'<small>closed</small>':''}</button>`}).join('')}</div>`;
+}
+document.addEventListener('click',e=>{const w=e.target.closest('[data-wk]');if(w){weekOff+=+w.dataset.wk;selDay=dk(addDays(monday(addDays(new Date(),weekOff*7)),weekOff===0?((new Date().getDay()+6)%7):0));render();return}
+  const d=e.target.closest('[data-day]');if(d){selDay=d.dataset.day;render()}});
+
+// ---------- attendee ----------
+function bookingCheck(u,st,key,h){
+  const start=startOf(key,h),now=new Date();
+  if(start<=now)return 'past';
+  if(!isOpen(st,parseDk(key),h))return 'closed';
+  if(u.membership.endsAt&&parseDk(key)>new Date(u.membership.endsAt))return 'ended';
+  if(slotBk(st.id,key,h).length>=st.spots)return 'full';
+  const pk=packOf(u);const pkKey=periodKey(pk,parseDk(key));
+  const used=DB.bookings.filter(b=>b.userId===u.id&&b.status==='booked'&&periodKey(pk,parseDk(b.date))===pkKey).length;
+  if(pk&&used>=pk.classes)return 'pack';
+  return 'ok';
+}
+function bookView(){
+  const opts=[me.studioId,...linkedStudios(me.studioId)];if(!opts.includes(bookStudio))bookStudio=me.studioId;
+  const st=studio(bookStudio);const d=parseDk(selDay);const pk=packOf(me);
+  const used=DB.bookings.filter(b=>b.userId===me.id&&b.status==='booked'&&periodKey(pk,parseDk(b.date))===periodKey(pk,d)).length;
+  let html=`<h2>Book a class</h2>`;
+  if(opts.length>1)html+=`<label for="bs">Studio</label><select id="bs">${opts.map(id=>`<option value="${esc(id)}" ${id===bookStudio?'selected':''}>${esc(studio(id).name)}${id===me.studioId?' (home)':' (linked studio)'}</option>`).join('')}</select>`;
+  html+=weekStrip(st);
+  html+=`<p class="mute">${esc(pk?pk.name:'No pack')} · ${used} of ${pk&&pk.classes<99?pk.classes:'unlimited'} classes used this ${pk?pk.period:'period'}. Cancel at least 2 hours before class.</p>`;
+  html+=`<h3>${fmtD(d)} · ${esc(st.name)}</h3>`;
+  if(st.closedDays.includes(d.getDay()))html+=`<div class="card mute">The studio is closed on ${DAYN[d.getDay()]}s.</div>`;
+  else html+=HOURS.filter(h=>!st.slotsOff.includes(h)).map(h=>{
+    const bk=slotBk(st.id,selDay,h),mine=bk.find(b=>b.userId===me.id),left=st.spots-bk.length,start=startOf(selDay,h);
+    let btn;
+    if(mine){const late=start-new Date()<2*3600e3;btn=start<=new Date()?`<button class="sm" disabled>Done</button>`:late?`<button class="sm" disabled title="Less than 2 hours to class">Booked · locked</button>`:`<button class="sm sec" data-cancel="${mine.id}">Cancel booking</button>`}
+    else{const c=bookingCheck(me,st,selDay,h);btn={ok:`<button class="sm" data-book="${h}">Book</button>`,past:`<button class="sm" disabled>Past</button>`,full:`<button class="sm" disabled>Full</button>`,pack:`<button class="sm" disabled>Pack used up</button>`,ended:`<button class="sm" disabled>Membership ended</button>`,closed:''}[c]}
+    return `<div class="card slot"><span class="t">${slotLbl(h)}</span><div class="sp"><span class="mute">${mine?'<b style="color:var(--ok)">You\'re booked</b> · ':''}${left} of ${st.spots} spots open</span><div class="bar"><i style="width:${bk.length/st.spots*100}%"></i></div></div>${btn}</div>`}).join('');
+  $('#view').innerHTML=html;
+  const bs=$('#bs');if(bs)bs.onchange=()=>{bookStudio=bs.value;render()};
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-book]');if(b){const h=+b.dataset.book,st=studio(bookStudio);if(bookingCheck(me,st,selDay,h)!=='ok')return render();
+    DB.bookings.push({id:uid(),userId:me.id,studioId:st.id,date:selDay,hour:h,status:'booked',at:new Date().toISOString(),attended:null});save();
+    alertOwner(st.id,`Booked: ${fullName(me)} · ${fmtD(parseDk(selDay))} ${slotLbl(h)}${st.id!==me.studioId?' (visitor from '+studio(me.studioId).name+')':''}`);render();return}
+  const c=e.target.closest('[data-cancel]');if(c){const bk=DB.bookings.find(x=>x.id===c.dataset.cancel);const byOwner=me.role!=='attendee';
+    if(!byOwner&&startOf(bk.date,bk.hour)-new Date()<2*3600e3){toast('Bookings can only be cancelled up to 2 hours before class.');return}
+    ask(byOwner?`Cancel ${fullName(user(bk.userId))}'s booking for ${fmtD(parseDk(bk.date))} ${slotLbl(bk.hour)}? They will be notified.`:`Cancel your booking for ${fmtD(parseDk(bk.date))} ${slotLbl(bk.hour)}?`,()=>{
+      bk.status='cancelled';bk.cancelledAt=new Date().toISOString();bk.cancelledBy=me.id;save();
+      if(byOwner)toast(`${fullName(user(bk.userId))} notified by WhatsApp`);else alertOwner(bk.studioId,`Cancelled: ${fullName(me)} · ${fmtD(parseDk(bk.date))} ${slotLbl(bk.hour)}`);render()})}
+});
+function mineView(){
+  const now=new Date();const list=DB.bookings.filter(b=>b.userId===me.id&&b.status==='booked').sort((a,b)=>startOf(a.date,a.hour)-startOf(b.date,b.hour));
+  const up=list.filter(b=>startOf(b.date,b.hour)>now),past=list.filter(b=>startOf(b.date,b.hour)<=now).reverse();
+  const row=b=>{const s=startOf(b.date,b.hour),late=s-now<2*3600e3,fut=s>now;
+    return `<div class="card slot"><span class="t">${slotLbl(b.hour)}</span><div class="sp">${fmtD(parseDk(b.date))}<div class="mute">${esc(studio(b.studioId).name)}${!fut?(b.attended===true?' · attended':b.attended===false?' · missed':''):''}</div></div>${fut?(late?'<button class="sm" disabled>Locked</button>':`<button class="sm sec" data-cancel="${b.id}">Cancel</button>`):''}</div>`};
+  $('#view').innerHTML=`<h2>My bookings</h2><h3>Upcoming</h3>${up.map(row).join('')||'<div class="card mute">No upcoming classes. Book one from the Book tab.</div>'}<h3 style="margin-top:1.2rem">History</h3>${past.slice(0,20).map(row).join('')||'<div class="card mute">No past classes yet.</div>'}`;
+}
+function healthHist(u){return u.health.map(h=>`<div class="hist ${h.orig?'orig':''}"><div class="mute">${h.orig?'Original declaration':'Health update'} · ${fmtDT(h.at)} · locked</div>${esc(h.text)}</div>`).join('')}
+function profileView(){
+  const u=me,pk=packOf(u),m=u.membership;
+  $('#view').innerHTML=`<h2>My profile</h2>
+  <div class="card"><h3>${esc(fullName(u))}</h3><div class="mute">ID ${esc(u.idNumber.slice(0,6))}*******<br>${esc(u.phone)} · ${esc(u.email)}<br>Username: ${esc(u.username)}<br>Home studio: ${esc(studio(u.studioId).name)}</div></div>
+  <div class="card"><h3>Membership</h3><p>${esc(pk?pk.name:'—')} · ${pk?R(pk.price)+' per '+pk.period:''}</p><p class="mute">Member since ${fmtDT(m.startedAt)}. This ${pk?pk.period:'period'}: ${isPaid(u,new Date())?'<b style="color:var(--ok)">paid</b>':'<b class="warn">payment outstanding</b>'}</p>
+  ${m.noticeAt?`<p class="warn">Cancellation notice given ${fmtDT(m.noticeAt)}. Membership ends ${fmtD(new Date(m.endsAt))}.</p>`:`<button class="sec" id="cancelMem">Give 1 month's notice to cancel</button>`}</div>
+  <div class="card"><h3>Health declaration</h3><p class="mute" style="margin-top:0">Your original declaration can't be changed. If your health changes, you must add an update before your next class — your studio owner is notified.</p>${healthHist(u)}
+  <label for="hu">Add health update</label><textarea id="hu" rows="3" placeholder="e.g. Sprained right ankle on 10 Dec, physio says light exercise only for 2 weeks"></textarea>
+  <button id="huBtn" style="margin-top:.6rem">Submit update</button></div>
+  <div class="card"><h3>Agreements</h3><p class="mute">POPIA consent confirmed ${fmtDT(u.popiaAt)}<br>Liability waiver v${u.waiverV} accepted ${fmtDT(u.waiverAt)}</p><button class="sec sm" id="vw">View waiver</button></div>`;
+  $('#vw').onclick=()=>modal(`<div class="waiver" style="max-height:none">${WAIVER_HTML}</div><button style="width:100%;margin-top:1rem" data-a="close">Close</button>`);
+  const cm=$('#cancelMem');if(cm)cm.onclick=()=>ask('Give one month\'s notice to cancel your membership? You remain liable for payment during the notice period.',()=>{const t=new Date();me.membership.noticeAt=t.toISOString();const e=new Date(t);e.setMonth(e.getMonth()+1);me.membership.endsAt=e.toISOString();save();alertOwner(me.studioId,`Membership notice: ${fullName(me)} · ends ${fmtD(e)}`);render()});
+  $('#huBtn').onclick=()=>{const t=$('#hu').value.trim();if(!t)return toast('Please describe the change first.');ask('Submit this health update? Once submitted it cannot be changed.',()=>{me.health.push({at:new Date().toISOString(),text:t,orig:false});save();alertOwner(me.studioId,`⚠ Health update: ${fullName(me)}`);render()})};
+}
+
+// ---------- owner ----------
+function scheduleView(){
+  const st=studio(me.studioId),d=parseDk(selDay),now=new Date();
+  const alerts=DB.alerts.filter(a=>a.studioId===st.id).slice(0,4);
+  let html=`<h2>${esc(st.name)} schedule</h2>`;
+  if(alerts.length)html+=`<div class="card"><h3>Latest WhatsApp alerts</h3>${alerts.map(a=>`<div class="mute">${fmtDT(a.at)} — ${esc(a.text)}</div>`).join('')}</div>`;
+  html+=weekStrip(st)+`<h3>${fmtD(d)}</h3>`;
+  if(st.closedDays.includes(d.getDay()))html+=`<div class="card mute">Closed on ${DAYN[d.getDay()]}s. Change this under Studio settings.</div>`;
+  else html+=HOURS.filter(h=>!st.slotsOff.includes(h)).map(h=>{const bk=slotBk(st.id,selDay,h);const started=startOf(selDay,h)<=now;
+    return `<div class="card"><div class="row"><span class="t" style="font-weight:700;color:var(--cy)">${slotLbl(h)}</span><span class="sp mute">${bk.length}/${st.spots} booked</span></div><div class="bar"><i style="width:${bk.length/st.spots*100}%"></i></div>
+    ${bk.map(b=>{const u=user(b.userId);return `<div class="att"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?`<button class="sm sec" data-health="${u.id}" aria-label="Health notes"><span class="warn">⚠</span></button>`:''} ${u.studioId!==st.id?'<span class="tag">visitor</span>':''} ${isPaid(u,d)?'':'<span class="tag" style="color:#ffc04d">unpaid</span>'}<div class="mute">${esc(u.phone)}</div></div>
+      ${started?`<button class="sm ${b.attended===true?'yes':'sec'}" data-att="${b.id}" data-v="1">Present</button><button class="sm ${b.attended===false?'no':'sec'}" data-att="${b.id}" data-v="0">Absent</button>`:`<button class="sm sec" data-cancel="${b.id}">Cancel</button>`}</div>`}).join('')||'<div class="mute" style="margin-top:.4rem">No bookings</div>'}</div>`}).join('');
+  $('#view').innerHTML=html;
+}
+document.addEventListener('click',e=>{
+  const a=e.target.closest('[data-att]');if(a){const b=DB.bookings.find(x=>x.id===a.dataset.att);const v=a.dataset.v==='1';b.attended=b.attended===v?null:v;save();render();return}
+  const h=e.target.closest('[data-health]');if(h){const u=user(h.dataset.health);modal(`<h3>${esc(fullName(u))} — health</h3>${healthHist(u)}<button style="width:100%;margin-top:1rem" data-a="close">Close</button>`);return}
+  const p=e.target.closest('[data-pay]');if(p){const u=user(p.dataset.pay),pk=packOf(u),k=periodKey(pk,new Date());const i=DB.payments.findIndex(x=>x.userId===u.id&&x.key===k);
+    if(i>=0)DB.payments.splice(i,1);else DB.payments.push({userId:u.id,key:k,amount:pk.price,at:new Date().toISOString(),by:me.id});save();render();return}
+  const m=e.target.closest('[data-member]');if(m){openMember=openMember===m.dataset.member?null:m.dataset.member;render()}
+});
+function memberCard(u,canPay){const pk=packOf(u),paid=isPaid(u,new Date()),open=openMember===u.id;
+  return `<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?'<span class="warn">⚠</span>':''} ${u.membership.noticeAt?'<span class="tag">notice given</span>':''}<div class="mute">${esc(pk?pk.name:'—')} · ${esc(u.phone)}</div></div>
+  ${canPay?`<button class="sm ${paid?'yes':''}" data-pay="${u.id}">${paid?'Paid ✓':'Mark paid'}</button>`:`<span class="tag" style="${paid?'color:var(--ok)':'color:#ffc04d'}">${paid?'paid':'unpaid'}</span>`}<button class="sm sec" data-member="${u.id}">${open?'Hide':'Details'}</button></div>
+  ${open?`<div class="mute" style="margin-top:.6rem">ID ${esc(u.idNumber)} · ${esc(u.email)} · @${esc(u.username)}<br>Member since ${fmtDT(u.membership.startedAt)}${u.membership.endsAt?' · ends '+fmtD(new Date(u.membership.endsAt)):''}<br>POPIA confirmed ${fmtDT(u.popiaAt)} · Waiver v${u.waiverV} accepted ${fmtDT(u.waiverAt)}</div><h3 style="margin-top:.8rem">Health history</h3>${healthHist(u)}`:''}</div>`}
+function membersView(){
+  const st=studio(me.studioId),ms=DB.users.filter(u=>u.role==='attendee'&&u.studioId===st.id).sort((a,b)=>a.name.localeCompare(b.name));
+  const unpaid=ms.filter(u=>!isPaid(u,new Date())).length;
+  $('#view').innerHTML=`<h2>Members</h2><p class="mute">${ms.length} members · ${unpaid} with payment outstanding for the current week/month. Tap “Mark paid” when you receive payment.</p>${ms.map(u=>memberCard(u,true)).join('')||'<div class="card mute">No members yet.</div>'}`;
+}
+function settingsView(){
+  const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id);
+  const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
+  $('#view').innerHTML=`<h2>Studio settings</h2>
+  <div class="card"><h3>Classes</h3><label for="sps">Spots per class</label><input id="sps" type="number" min="1" max="40" value="${st.spots}">
+  <label>Open days</label><div class="row">${[1,2,3,4,5,6,0].map(d=>`<label class="chk" style="margin:.2rem .6rem .2rem 0"><input type="checkbox" data-od="${d}" ${st.closedDays.includes(d)?'':'checked'}>${DAYN[d]}</label>`).join('')}</div>
+  <label>Hourly slots (05:00 – 19:00)</label><div class="row">${HOURS.map(h=>`<label class="chk" style="margin:.2rem .6rem .2rem 0"><input type="checkbox" data-hr="${h}" ${st.slotsOff.includes(h)?'':'checked'}>${pad(h)}:00</label>`).join('')}</div>
+  <button id="saveCls" style="margin-top:.6rem">Save class settings</button></div>
+  <div class="card"><h3>Packs and pricing</h3>${st.packs.map(p=>`<div class="att"><div class="sp"><b>${esc(p.name)}</b><div class="mute">${p.classes>=99?'Unlimited':p.classes+' classes'} per ${p.period} · ${R(p.price)}</div></div><button class="sm sec" data-delpack="${p.id}">Remove</button></div>`).join('')}
+  <div class="row" style="margin-top:.6rem"><div class="sp"><label for="pn">Pack name</label><input id="pn" placeholder="Weekly 2 classes"></div></div>
+  <div class="row"><div class="sp"><label for="pp">Period</label><select id="pp"><option value="week">Weekly</option><option value="month">Monthly</option></select></div><div class="sp"><label for="pc">Classes (99 = unlimited)</label><input id="pc" type="number" min="1" value="4"></div><div class="sp"><label for="pr">Price (R)</label><input id="pr" type="number" min="0" value="300"></div></div>
+  <button id="addPack" style="margin-top:.6rem">Add pack</button></div>
+  <div class="card"><h3>Linked studios</h3><p class="mute" style="margin-top:0">Members of linked studios can book your classes, and yours theirs. Both owners must agree.</p>
+  ${others.map(o=>{const l=link(o);let b;if(!l)b=`<button class="sm" data-linkreq="${o.id}">Request link</button>`;else if(l.status==='linked')b=`<span class="tag" style="color:var(--ok)">linked</span> <button class="sm sec" data-unlink="${o.id}">Unlink</button>`;else if(l.a===st.id)b=`<span class="tag">request sent</span>`;else b=`<button class="sm" data-linkok="${o.id}">Accept request</button>`;
+    return `<div class="att"><span class="sp">${esc(o.name)} <span class="mute">${esc(o.town)}</span></span>${b}</div>`}).join('')}</div>`;
+  $('#saveCls').onclick=()=>{st.spots=Math.max(1,+$('#sps').value||10);st.closedDays=[...document.querySelectorAll('[data-od]')].filter(c=>!c.checked).map(c=>+c.dataset.od);st.slotsOff=[...document.querySelectorAll('[data-hr]')].filter(c=>!c.checked).map(c=>+c.dataset.hr);save();toast('Class settings saved');render()};
+  $('#addPack').onclick=()=>{const n=$('#pn').value.trim();if(!n)return toast('Give the pack a name');st.packs.push({id:uid(),name:n,period:$('#pp').value,classes:Math.max(1,+$('#pc').value||1),price:Math.max(0,+$('#pr').value||0)});save();toast('Pack added');render()};
+}
+document.addEventListener('click',e=>{
+  if(!me||me.role!=='owner')return;const sid=me.studioId;
+  const dp=e.target.closest('[data-delpack]');if(dp){const st=studio(sid);if(DB.users.some(u=>u.membership&&u.membership.packId===dp.dataset.delpack))return toast('Members are on this pack — move them first');st.packs=st.packs.filter(p=>p.id!==dp.dataset.delpack);save();render();return}
+  const lr=e.target.closest('[data-linkreq]');if(lr){DB.links.push({a:sid,b:lr.dataset.linkreq,status:'pending'});save();alertOwner(lr.dataset.linkreq,`Link request from ${studio(sid).name}`);render();return}
+  const lo=e.target.closest('[data-linkok]');if(lo){DB.links.find(l=>l.a===lo.dataset.linkok&&l.b===sid).status='linked';save();toast('Studios linked');render();return}
+  const ul=e.target.closest('[data-unlink]');if(ul){DB.links=DB.links.filter(l=>!((l.a===sid&&l.b===ul.dataset.unlink)||(l.b===sid&&l.a===ul.dataset.unlink)));save();render()}
+});
+
+// ---------- franchise ----------
+function report(st,ws){
+  const r={slots:0,spots:0,booked:0,held:0,empty:0,attended:0,noshow:0,unmarked:0,paid:0,unpaid:0,days:[]};const now=new Date();
+  for(let i=0;i<7;i++){const d=addDays(ws,i),k=dk(d);const day={d,booked:0,attended:0,slots:0};
+    if(!st.closedDays.includes(d.getDay()))HOURS.filter(h=>!st.slotsOff.includes(h)).forEach(h=>{const bk=slotBk(st.id,k,h);r.slots++;day.slots++;r.spots+=st.spots;r.booked+=bk.length;day.booked+=bk.length;bk.length?r.held++:r.empty++;
+      bk.forEach(b=>{if(b.attended===true){r.attended++;day.attended++}else if(b.attended===false)r.noshow++;else if(startOf(k,h)<=now)r.unmarked++;isPaid(user(b.userId),d)?r.paid++:r.unpaid++})});
+    r.days.push(day)}
+  r.fill=r.spots?Math.round(r.booked/r.spots*100):0;return r;
+}
+function dashView(){
+  const ws=monday(addDays(new Date(),dashWeek*7)),list=dashStudio==='all'?DB.studios:[studio(dashStudio)];
+  const reps=list.map(s=>({s,r:report(s,ws)}));const T=k=>reps.reduce((a,x)=>a+x.r[k],0);
+  let html=`<h2>Franchise dashboard</h2><div class="row"><div class="sp"><label for="ds">Studio</label><select id="ds"><option value="all">All studios (${DB.studios.length})</option>${DB.studios.map(s=>`<option value="${esc(s.id)}" ${s.id===dashStudio?'selected':''}>${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select></div></div>
+  <div class="row" style="margin:.8rem 0"><button class="sec sm" id="dwp" aria-label="Previous week">‹</button><b class="sp" style="text-align:center">Week of ${fmtD(ws)} – ${fmtD(addDays(ws,6))}</b><button class="sec sm" id="dwn" aria-label="Next week">›</button></div>
+  <div class="stats">${[['Bookings',T('booked')],['Attended',T('attended')],['No-shows',T('noshow')],['Paid',T('paid')],['Unpaid',T('unpaid')],['Classes held',T('held')],['Empty slots',T('empty')],['Fill rate',(T('spots')?Math.round(T('booked')/T('spots')*100):0)+'%']].map(([l,v])=>`<div class="stat"><b>${v}</b><span class="mute">${l}</span></div>`).join('')}</div>`;
+  if(dashStudio==='all'){
+    html+=`<div class="card"><h3>Weekly report per studio</h3><div class="scroll"><table><thead><tr><th>Studio</th><th>Booked</th><th>Attended</th><th>No-show</th><th>Not marked</th><th>Paid</th><th>Unpaid</th><th>Held</th><th>Empty</th><th>Fill</th></tr></thead><tbody>
+    ${reps.map(({s,r})=>`<tr><td><a href="#" data-pick="${s.id}" style="color:var(--cy)">${esc(s.name)}</a></td><td>${r.booked}</td><td>${r.attended}</td><td>${r.noshow}</td><td>${r.unmarked}</td><td>${r.paid}</td><td>${r.unpaid}</td><td>${r.held}</td><td>${r.empty}</td><td>${r.fill}%</td></tr>`).join('')}</tbody></table></div></div>`;
+  }else{
+    const {s,r}=reps[0],o=user(s.ownerId),mx=Math.max(1,...r.days.map(d=>d.booked));
+    html+=`<div class="card"><h3>${esc(s.name)}</h3><p class="mute" style="margin-top:0">Owner: ${esc(fullName(o))} · ${esc(o.phone)} · ${s.spots} spots per class · ${r.slots} class slots this week</p>
+    ${r.days.map(d=>`<div class="row" style="margin:.35rem 0"><span style="width:6.5rem" class="mute">${fmtD(d.d)}</span><div class="sp"><div class="bar" style="height:14px"><i style="width:${d.booked/mx*100}%"></i></div></div><span style="width:7rem;text-align:right">${d.slots?`${d.booked} booked · ${d.attended} att.`:'closed'}</span></div>`).join('')}</div>
+    <div class="card"><h3>Bookings this week</h3><div class="scroll"><table><thead><tr><th>Date</th><th>Class</th><th>Member</th><th>Attended</th><th>Paid</th></tr></thead><tbody>
+    ${DB.bookings.filter(b=>b.studioId===s.id&&b.status==='booked'&&parseDk(b.date)>=ws&&parseDk(b.date)<addDays(ws,7)).sort((a,b)=>startOf(a.date,a.hour)-startOf(b.date,b.hour)).map(b=>{const u=user(b.userId);
+      return `<tr><td>${fmtD(parseDk(b.date))}</td><td>${pad(b.hour)}:00</td><td>${esc(fullName(u))}${hasHealth(u)?' <span class="warn">⚠</span>':''}</td><td>${b.attended===true?'Yes':b.attended===false?'No':'—'}</td><td>${isPaid(u,parseDk(b.date))?'Yes':'No'}</td></tr>`}).join('')||'<tr><td colspan="5" class="mute">No bookings this week</td></tr>'}</tbody></table></div></div>
+    <h3>Members</h3>${DB.users.filter(u=>u.role==='attendee'&&u.studioId===s.id).map(u=>memberCard(u,false)).join('')}`;
+  }
+  html+=`<button class="sec" id="csv" style="width:100%;margin-top:.6rem">Copy weekly report (CSV)</button>`;
+  $('#view').innerHTML=html;
+  $('#ds').onchange=()=>{dashStudio=$('#ds').value;openMember=null;render()};
+  $('#dwp').onclick=()=>{dashWeek--;render()};$('#dwn').onclick=()=>{dashWeek++;render()};
+  $('#csv').onclick=()=>{const rows=[['Week','Studio','Booked','Attended','No-show','Not marked','Paid','Unpaid','Classes held','Empty slots','Fill %'],...reps.map(({s,r})=>[dk(ws),s.name,r.booked,r.attended,r.noshow,r.unmarked,r.paid,r.unpaid,r.held,r.empty,r.fill])];
+    const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+    navigator.clipboard.writeText(csv).then(()=>toast('Report copied — paste into Excel'),()=>modal(`<h3>Weekly report</h3><textarea rows="8">${esc(csv)}</textarea><button style="width:100%;margin-top:1rem" data-a="close">Close</button>`))};
+}
+document.addEventListener('click',e=>{const p=e.target.closest('[data-pick]');if(p){e.preventDefault();dashStudio=p.dataset.pick;render()}});
+function studiosView(){
+  $('#view').innerHTML=`<h2>Studios</h2>${DB.studios.map(s=>{const o=user(s.ownerId);const n=DB.users.filter(u=>u.role==='attendee'&&u.studioId===s.id).length;
+    return `<div class="card"><div class="row"><div class="sp"><b>${esc(s.name)}</b> <span class="mute">${esc(s.town)}</span><div class="mute">${esc(fullName(o))} · ${esc(o.phone)} · ${esc(o.email)}<br>${n} members · ${s.packs.length} packs</div></div><button class="sm sec" data-pick="${s.id}" data-go="1">View</button></div></div>`}).join('')}
+  <form class="card" id="nsf"><h3>Add a studio</h3>
+  <div class="row"><div class="sp"><label for="nsn">Studio name</label><input id="nsn" required></div><div class="sp"><label for="nst">Town or area</label><input id="nst" required></div></div>
+  <div class="row"><div class="sp"><label for="non">Owner name</label><input id="non" required></div><div class="sp"><label for="nos">Owner surname</label><input id="nos" required></div></div>
+  <div class="row"><div class="sp"><label for="nop">Owner WhatsApp</label><input id="nop" type="tel" required></div><div class="sp"><label for="noe">Owner email</label><input id="noe" type="email" required></div></div>
+  <button style="margin-top:.8rem">Add studio and invite owner</button></form>`;
+  $('#nsf').onsubmit=e=>{e.preventDefault();const v=i=>$(i).value.trim();const k=uid();const em=v('#noe').toLowerCase();
+    if(DB.users.some(u=>u.email.toLowerCase()===em))return toast('That email is already in use');
+    const un='owner.'+v('#nsn').toLowerCase().replace(/[^a-z0-9]+/g,'').slice(0,12);
+    DB.studios.push({id:'s_'+k,name:v('#nsn'),town:v('#nst'),ownerId:'u_'+k,spots:10,closedDays:[0],slotsOff:[],packs:[]});
+    DB.users.push({id:'u_'+k,role:'owner',studioId:'s_'+k,name:v('#non'),surname:v('#nos'),phone:v('#nop'),email:em,username:un,password:'demo1234'});save();
+    modal(`<h3>Studio added</h3><p>${esc(v('#nsn'))} is now in the dropdown. In the live app the owner gets an email invitation to set their password.</p><p class="mute">Trial login: <b>${esc(un)}</b> / demo1234</p><button style="width:100%" data-a="close">Done</button>`);fillSwitcher();render()};
+}
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g){tab='dash';render()}});
+
+// ---------- trial switcher ----------
+function fillSwitcher(){const sw=$('#switcher');const grp=(r,l)=>`<optgroup label="${l}">${DB.users.filter(u=>u.role===r).map(u=>`<option value="${esc(u.id)}" ${me&&me.id===u.id?'selected':''}>${esc(fullName(u))}${u.studioId?' — '+esc(studio(u.studioId).name):''}</option>`).join('')}</optgroup>`;
+  sw.innerHTML=`<option value="">— logged out —</option>`+grp('franchise','Franchise')+grp('owner','Studio owners')+grp('attendee','Attendees')}
+$('#switcher').onchange=e=>{weekOff=0;selDay=dk(new Date());e.target.value?login(e.target.value):logout()};
+$('#resetBtn').onclick=()=>ask('Reset all trial data back to the sample studios and members?',()=>{DB=seed();save();me&&user(me.id)?render():logout();fillSwitcher();toast('Sample data restored')});
+
+load();
+let saved=null;try{saved=localStorage.getItem(KEY+'_me')}catch(e){}
+if(saved&&user(saved))login(saved);else loginView();
+fillSwitcher();
+}
+</script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{})</script>
+</body>
+</html>
