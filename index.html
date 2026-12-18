@@ -118,7 +118,9 @@ function makeID(yymmdd,seq){const base=yymmdd+String(seq).padStart(4,'0')+'08';f
 
 // ---------- data ----------
 let DB,me=null,tab=null,selDay=dk(new Date()),weekOff=0,bookStudio=null,dashStudio='all',dashWeek=0,openMember=null;
-const KEY='ja_trial_v1';
+const KEY='ja_trial_v2';
+const PM={card:'Card (PayFast)',pos:'Card machine',eft:'EFT',cash:'Cash'};
+const PMS={card:'Card',pos:'Card',eft:'EFT',cash:'Cash'};
 function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
 function load(){try{const s=localStorage.getItem(KEY);if(s){DB=JSON.parse(s);return}}catch(e){}DB=seed();save()}
 function seed(){
@@ -128,7 +130,7 @@ function seed(){
   const S=[['springs','Springs','Springs','Marelize','Botha','0821110001'],['benoni','Benoni Lakeside','Benoni','Chantel','Nel','0821110002'],['pta','Pretoria East','Pretoria','Liezl','Pretorius','0821110003']];
   db.users.push({id:'u_ilse',role:'franchise',name:'Ilse',surname:'(Franchise)',username:'ilse',email:'ilse@example.co.za',password:'demo1234',phone:'0820000000'});
   S.forEach(([k,name,town,on,os,ph],i)=>{
-    db.studios.push({id:'s_'+k,name,town,ownerId:'u_o_'+k,spots:10,closedDays:[0],slotsOff:[12,13],packs:[
+    db.studios.push({id:'s_'+k,name,town,ownerId:'u_o_'+k,spots:10,closedDays:[0],slotsOff:[12,13],payfast:k==='pta'?null:{merchantId:'10'+(i+1)+'45678',linked:true,at:now},packs:[
       {id:uid(),name:'Weekly 3 classes',period:'week',classes:3,price:250+i*20},
       {id:uid(),name:'Monthly 12 classes',period:'month',classes:12,price:850+i*50},
       {id:uid(),name:'Monthly unlimited',period:'month',classes:99,price:1100+i*50}]});
@@ -156,15 +158,19 @@ function seed(){
         db.bookings.push({id:uid(),userId:u.id,studioId:st.id,date:key,hour:h,status:'booked',at:now,attended:start<today?(rnd()<.85):null});
       }});
   }
-  atts.forEach((u,i)=>{if(i%4!==3){const st=db.studios.find(s=>s.id===u.studioId);const pk=st.packs.find(p=>p.id===u.membership.packId);
-    [addDays(today,-7),today].forEach(d=>{const k=periodKey(pk,d);if(!db.payments.some(p=>p.userId===u.id&&p.key===k))db.payments.push({userId:u.id,key:k,amount:pk.price,at:now})})}});
+  atts.forEach((u,i)=>{const st=db.studios.find(s=>s.id===u.studioId);const pk=st.packs.find(p=>p.id===u.membership.packId);
+    if(i%4===3){u.payPref='studio';return}
+    let m=['card','cash','eft','pos'][Math.floor(i/3)];if(!st.payfast&&m==='card')m='cash';
+    [today,addDays(today,-7)].forEach(d=>{const k=periodKey(pk,d);if(!db.payments.some(p=>p.userId===u.id&&p.key===k))db.payments.push({userId:u.id,key:k,amount:pk.price,at:d.toISOString(),method:m,ref:m==='card'?'PF'+uid().toUpperCase():undefined})});
+    if(m==='card'&&pk.period==='month')u.debitOrder=true});
   return db;
 }
 const studio=id=>DB.studios.find(s=>s.id===id);
 const user=id=>DB.users.find(u=>u.id===id);
 const packOf=u=>{const st=studio(u.studioId);return st&&u.membership?st.packs.find(p=>p.id===u.membership.packId):null};
 function periodKey(pk,d){return pk&&pk.period==='week'?'W'+dk(monday(d)):'M'+dk(d).slice(0,7)}
-function isPaid(u,d){const pk=packOf(u);return DB.payments.some(p=>p.userId===u.id&&p.key===periodKey(pk,d))}
+function payOf(u,d){const pk=packOf(u);return DB.payments.find(p=>p.userId===u.id&&p.key===periodKey(pk,d))}
+function isPaid(u,d){return !!payOf(u,d)}
 const fullName=u=>u?`${u.name} ${u.surname}`:'?';
 const hasHealth=u=>u.health&&u.health.some(h=>h.text&&!/^none\.?$/i.test(h.text.trim()));
 const isOpen=(st,d,h)=>!st.closedDays.includes(d.getDay())&&!st.slotsOff.includes(h);
@@ -288,6 +294,7 @@ function bookView(){
   if(opts.length>1)html+=`<label for="bs">Studio</label><select id="bs">${opts.map(id=>`<option value="${esc(id)}" ${id===bookStudio?'selected':''}>${esc(studio(id).name)}${id===me.studioId?' (home)':' (linked studio)'}</option>`).join('')}</select>`;
   html+=weekStrip(st);
   html+=`<p class="mute">${esc(pk?pk.name:'No pack')} · ${used} of ${pk&&pk.classes<99?pk.classes:'unlimited'} classes used this ${pk?pk.period:'period'}. Cancel at least 2 hours before class.</p>`;
+  if(pk&&!isPaid(me,new Date()))html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">Payment outstanding</b> <span class="mute">· ${R(pk.price)} for this ${pk.period}</span>${payBlock(me)}</div>`;
   html+=`<h3>${fmtD(d)} · ${esc(st.name)}</h3>`;
   if(st.closedDays.includes(d.getDay()))html+=`<div class="card mute">The studio is closed on ${DAYN[d.getDay()]}s.</div>`;
   else html+=HOURS.filter(h=>!st.slotsOff.includes(h)).map(h=>{
@@ -316,12 +323,34 @@ function mineView(){
     return `<div class="card slot"><span class="t">${slotLbl(b.hour)}</span><div class="sp">${fmtD(parseDk(b.date))}<div class="mute">${esc(studio(b.studioId).name)}${!fut?(b.attended===true?' · attended':b.attended===false?' · missed':''):''}</div></div>${fut?(late?'<button class="sm" disabled>Locked</button>':`<button class="sm sec" data-cancel="${b.id}">Cancel</button>`):''}</div>`};
   $('#view').innerHTML=`<h2>My bookings</h2><h3>Upcoming</h3>${up.map(row).join('')||'<div class="card mute">No upcoming classes. Book one from the Book tab.</div>'}<h3 style="margin-top:1.2rem">History</h3>${past.slice(0,20).map(row).join('')||'<div class="card mute">No past classes yet.</div>'}`;
 }
+// ---------- payments ----------
+function payBlock(u){const pk=packOf(u);if(!pk)return'';const p=payOf(u,new Date()),st=studio(u.studioId);
+  if(p)return `<p class="mute" style="margin:.3rem 0 0">Paid ${R(p.amount)} by ${PM[p.method||'cash']} · ${fmtDT(p.at)}${p.ref?' · ref '+esc(p.ref):''}${u.debitOrder?'<br>Monthly debit order active':''}</p>`;
+  return `<div class="row" style="margin-top:.6rem">${st.payfast?`<button class="sp" data-paycard="1">Pay ${R(pk.price)} by card</button>`:''}<button class="sec sp" data-paystudio="1">${u.payPref==='studio'?'✓ Paying cash or EFT at studio':'Pay cash or EFT at studio'}</button></div>`}
+function payfastCheckout(u){const st=studio(u.studioId),pk=packOf(u);if(!pk)return;
+  if(!st.payfast)return modal(`<h3>Card payments not set up</h3><p>${esc(st.name)} doesn't take card payments in the app yet. Please pay cash or EFT at the studio.</p><button style="width:100%" data-a="close">OK</button>`);
+  modal(`<div style="background:#fff;color:#1b1c36;border-radius:10px;padding:.6rem .9rem;margin-bottom:.8rem"><b>PayFast</b> <span style="color:#555">· secure checkout</span></div>
+  <p style="margin:0">Pay <b>${esc(st.name)}</b></p><p class="mute" style="margin:.2rem 0 0">${esc(pk.name)} · this ${pk.period}</p>
+  <p style="font-size:1.8rem;font-weight:700;color:var(--or);margin:.4rem 0">${R(pk.price)}</p>
+  <label for="pfc">Card number</label><input id="pfc" inputmode="numeric" value="4000 0000 0000 0002">
+  <div class="row"><div class="sp"><label for="pfe">Expiry</label><input id="pfe" value="12/29"></div><div class="sp"><label for="pfv">CVV</label><input id="pfv" inputmode="numeric" value="123"></div></div>
+  ${pk.period==='month'?`<label class="chk"><input type="checkbox" id="pfr" checked><span>Collect this monthly by debit order until I cancel</span></label>`:''}
+  <p class="mute">Trial: simulated payment, no money moves. In the live app the money goes straight into the studio's own PayFast account.</p>
+  <div class="row"><button class="sec sp" data-a="close">Cancel</button><button class="sp" id="pfPay">Pay ${R(pk.price)}</button></div>`);
+  $('#pfPay').onclick=()=>{const b=$('#pfPay');b.disabled=true;b.textContent='Processing…';
+    setTimeout(()=>{const k=periodKey(pk,new Date());if(!DB.payments.some(p=>p.userId===u.id&&p.key===k))DB.payments.push({userId:u.id,key:k,amount:pk.price,at:new Date().toISOString(),method:'card',ref:'PF'+uid().toUpperCase()});
+      const r=$('#pfr');if(r&&r.checked)u.debitOrder=true;u.payPref=null;save();closeModal();alertOwner(st.id,`Card payment ${R(pk.price)}: ${fullName(u)}`);render()},1200)};
+}
+document.addEventListener('click',e=>{if(!me||me.role!=='attendee')return;
+  if(e.target.closest('[data-paycard]')){payfastCheckout(me);return}
+  if(e.target.closest('[data-paystudio]')){const pk=packOf(me);me.payPref='studio';save();alertOwner(me.studioId,`${fullName(me)} will pay ${R(pk.price)} cash or EFT at the studio`);render()}});
+
 function healthHist(u){return u.health.map(h=>`<div class="hist ${h.orig?'orig':''}"><div class="mute">${h.orig?'Original declaration':'Health update'} · ${fmtDT(h.at)} · locked</div>${esc(h.text)}</div>`).join('')}
 function profileView(){
   const u=me,pk=packOf(u),m=u.membership;
   $('#view').innerHTML=`<h2>My profile</h2>
   <div class="card"><h3>${esc(fullName(u))}</h3><div class="mute">ID ${esc(u.idNumber.slice(0,6))}*******<br>${esc(u.phone)} · ${esc(u.email)}<br>Username: ${esc(u.username)}<br>Home studio: ${esc(studio(u.studioId).name)}</div></div>
-  <div class="card"><h3>Membership</h3><p>${esc(pk?pk.name:'—')} · ${pk?R(pk.price)+' per '+pk.period:''}</p><p class="mute">Member since ${fmtDT(m.startedAt)}. This ${pk?pk.period:'period'}: ${isPaid(u,new Date())?'<b style="color:var(--ok)">paid</b>':'<b class="warn">payment outstanding</b>'}</p>
+  <div class="card"><h3>Membership</h3><p>${esc(pk?pk.name:'—')} · ${pk?R(pk.price)+' per '+pk.period:''}</p><p class="mute">Member since ${fmtDT(m.startedAt)}. This ${pk?pk.period:'period'}: ${isPaid(u,new Date())?'<b style="color:var(--ok)">paid</b>':'<b class="warn">payment outstanding</b>'}</p>${payBlock(u)}
   ${m.noticeAt?`<p class="warn">Cancellation notice given ${fmtDT(m.noticeAt)}. Membership ends ${fmtD(new Date(m.endsAt))}.</p>`:`<button class="sec" id="cancelMem">Give 1 month's notice to cancel</button>`}</div>
   <div class="card"><h3>Health declaration</h3><p class="mute" style="margin-top:0">Your original declaration can't be changed. If your health changes, you must add an update before your next class — your studio owner is notified.</p>${healthHist(u)}
   <label for="hu">Add health update</label><textarea id="hu" rows="3" placeholder="e.g. Sprained right ankle on 10 Dec, physio says light exercise only for 2 weeks"></textarea>
@@ -350,17 +379,24 @@ document.addEventListener('click',e=>{
   const a=e.target.closest('[data-att]');if(a){const b=DB.bookings.find(x=>x.id===a.dataset.att);const v=a.dataset.v==='1';b.attended=b.attended===v?null:v;save();render();return}
   const h=e.target.closest('[data-health]');if(h){const u=user(h.dataset.health);modal(`<h3>${esc(fullName(u))} — health</h3>${healthHist(u)}<button style="width:100%;margin-top:1rem" data-a="close">Close</button>`);return}
   const p=e.target.closest('[data-pay]');if(p){const u=user(p.dataset.pay),pk=packOf(u),k=periodKey(pk,new Date());const i=DB.payments.findIndex(x=>x.userId===u.id&&x.key===k);
-    if(i>=0)DB.payments.splice(i,1);else DB.payments.push({userId:u.id,key:k,amount:pk.price,at:new Date().toISOString(),by:me.id});save();render();return}
+    if(i>=0){const x=DB.payments[i];if(x.method==='card')return toast('Paid by card through PayFast. Refunds are done in PayFast.');
+      ask(`Undo the ${PM[x.method||'cash']} payment of ${R(x.amount)} for ${fullName(u)}?`,()=>{DB.payments.splice(i,1);save();render()});return}
+    modal(`<h3>Record payment</h3><p>${esc(fullName(u))} · ${esc(pk.name)} · <b>${R(pk.price)}</b></p><p class="mute">How did they pay?</p>
+    <div class="row"><button class="sp" data-paym="cash" data-u="${u.id}">Cash</button><button class="sp" data-paym="eft" data-u="${u.id}">EFT</button><button class="sp" data-paym="pos" data-u="${u.id}">Card machine</button></div>
+    <button class="sec" style="width:100%;margin-top:.6rem" data-a="close">Cancel</button>`);return}
+  const pm=e.target.closest('[data-paym]');if(pm){const u=user(pm.dataset.u),pk=packOf(u),k=periodKey(pk,new Date());
+    if(!DB.payments.some(x=>x.userId===u.id&&x.key===k))DB.payments.push({userId:u.id,key:k,amount:pk.price,at:new Date().toISOString(),by:me.id,method:pm.dataset.paym});
+    u.payPref=null;save();closeModal();toast(`${PM[pm.dataset.paym]} payment of ${R(pk.price)} recorded for ${fullName(u)}`);render();return}
   const m=e.target.closest('[data-member]');if(m){openMember=openMember===m.dataset.member?null:m.dataset.member;render()}
 });
-function memberCard(u,canPay){const pk=packOf(u),paid=isPaid(u,new Date()),open=openMember===u.id;
-  return `<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?'<span class="warn">⚠</span>':''} ${u.membership.noticeAt?'<span class="tag">notice given</span>':''}<div class="mute">${esc(pk?pk.name:'—')} · ${esc(u.phone)}</div></div>
-  ${canPay?`<button class="sm ${paid?'yes':''}" data-pay="${u.id}">${paid?'Paid ✓':'Mark paid'}</button>`:`<span class="tag" style="${paid?'color:var(--ok)':'color:#ffc04d'}">${paid?'paid':'unpaid'}</span>`}<button class="sm sec" data-member="${u.id}">${open?'Hide':'Details'}</button></div>
+function memberCard(u,canPay){const pk=packOf(u),pay=payOf(u,new Date()),paid=!!pay,open=openMember===u.id,pm=pay?PMS[pay.method||'cash']:'';
+  return `<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?'<span class="warn">⚠</span>':''} ${u.membership.noticeAt?'<span class="tag">notice given</span>':''} ${!paid&&u.payPref==='studio'?'<span class="tag">pays at studio</span>':''} ${u.debitOrder?'<span class="tag">debit order</span>':''}<div class="mute">${esc(pk?pk.name:'—')} · ${pk?R(pk.price):''} · ${esc(u.phone)}</div></div>
+  ${canPay?`<button class="sm ${paid?'yes':''}" data-pay="${u.id}">${paid?'Paid ✓ · '+pm:'Mark paid'}</button>`:`<span class="tag" style="${paid?'color:var(--ok)':'color:#ffc04d'}">${paid?'paid · '+pm:'unpaid'}</span>`}<button class="sm sec" data-member="${u.id}">${open?'Hide':'Details'}</button></div>
   ${open?`<div class="mute" style="margin-top:.6rem">ID ${esc(u.idNumber)} · ${esc(u.email)} · @${esc(u.username)}<br>Member since ${fmtDT(u.membership.startedAt)}${u.membership.endsAt?' · ends '+fmtD(new Date(u.membership.endsAt)):''}<br>POPIA confirmed ${fmtDT(u.popiaAt)} · Waiver v${u.waiverV} accepted ${fmtDT(u.waiverAt)}</div><h3 style="margin-top:.8rem">Health history</h3>${healthHist(u)}`:''}</div>`}
 function membersView(){
   const st=studio(me.studioId),ms=DB.users.filter(u=>u.role==='attendee'&&u.studioId===st.id).sort((a,b)=>a.name.localeCompare(b.name));
   const unpaid=ms.filter(u=>!isPaid(u,new Date())).length;
-  $('#view').innerHTML=`<h2>Members</h2><p class="mute">${ms.length} members · ${unpaid} with payment outstanding for the current week/month. Tap “Mark paid” when you receive payment.</p>${ms.map(u=>memberCard(u,true)).join('')||'<div class="card mute">No members yet.</div>'}`;
+  $('#view').innerHTML=`<h2>Members</h2><p class="mute">${ms.length} members · ${unpaid} with payment outstanding for the current week/month. Card payments through PayFast are marked paid automatically. Tap “Mark paid” when someone pays cash, EFT or on the card machine.</p>${ms.map(u=>memberCard(u,true)).join('')||'<div class="card mute">No members yet.</div>'}`;
 }
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id);
@@ -374,10 +410,18 @@ function settingsView(){
   <div class="row" style="margin-top:.6rem"><div class="sp"><label for="pn">Pack name</label><input id="pn" placeholder="Weekly 2 classes"></div></div>
   <div class="row"><div class="sp"><label for="pp">Period</label><select id="pp"><option value="week">Weekly</option><option value="month">Monthly</option></select></div><div class="sp"><label for="pc">Classes (99 = unlimited)</label><input id="pc" type="number" min="1" value="4"></div><div class="sp"><label for="pr">Price (R)</label><input id="pr" type="number" min="0" value="300"></div></div>
   <button id="addPack" style="margin-top:.6rem">Add pack</button></div>
+  <div class="card"><h3>Card payments (PayFast)</h3>${st.payfast?`<p style="margin-top:0"><span class="tag" style="color:var(--ok)">connected</span> Merchant ID ${esc(st.payfast.merchantId)}</p><p class="mute">Members can pay by card, or by monthly debit order for monthly packs. The money goes straight into your own PayFast account. Members can still pay cash or EFT at the studio.</p><button class="sec sm" id="pfOff">Disconnect</button>`
+  :`<p class="mute" style="margin-top:0">Register once with PayFast (payfast.io) using your own FICA documents, then paste your merchant details here. Until then, members pay cash or EFT at the studio.</p>
+  <label for="pfm">Merchant ID</label><input id="pfm" inputmode="numeric" placeholder="e.g. 10012345"><label for="pfk">Merchant key</label><input id="pfk"><label for="pfp">Passphrase</label><input id="pfp" type="password">
+  <button id="pfOn" style="margin-top:.6rem">Connect PayFast</button>`}</div>
   <div class="card"><h3>Linked studios</h3><p class="mute" style="margin-top:0">Members of linked studios can book your classes, and yours theirs. Both owners must agree.</p>
   ${others.map(o=>{const l=link(o);let b;if(!l)b=`<button class="sm" data-linkreq="${o.id}">Request link</button>`;else if(l.status==='linked')b=`<span class="tag" style="color:var(--ok)">linked</span> <button class="sm sec" data-unlink="${o.id}">Unlink</button>`;else if(l.a===st.id)b=`<span class="tag">request sent</span>`;else b=`<button class="sm" data-linkok="${o.id}">Accept request</button>`;
     return `<div class="att"><span class="sp">${esc(o.name)} <span class="mute">${esc(o.town)}</span></span>${b}</div>`}).join('')}</div>`;
   $('#saveCls').onclick=()=>{st.spots=Math.max(1,+$('#sps').value||10);st.closedDays=[...document.querySelectorAll('[data-od]')].filter(c=>!c.checked).map(c=>+c.dataset.od);st.slotsOff=[...document.querySelectorAll('[data-hr]')].filter(c=>!c.checked).map(c=>+c.dataset.hr);save();toast('Class settings saved');render()};
+  const pfOn=$('#pfOn');if(pfOn)pfOn.onclick=()=>{const m=$('#pfm').value.trim(),k=$('#pfk').value.trim();
+    if(!/^\d{5,}$/.test(m))return toast('The merchant ID is the number on your PayFast dashboard');if(k.length<6)return toast('Please enter your merchant key');
+    st.payfast={merchantId:m,linked:true,at:new Date().toISOString()};save();toast('PayFast connected — members can now pay by card');render()};
+  const pfOff=$('#pfOff');if(pfOff)pfOff.onclick=()=>ask('Disconnect PayFast? Members will only be able to pay cash or EFT at the studio.',()=>{st.payfast=null;save();render()});
   $('#addPack').onclick=()=>{const n=$('#pn').value.trim();if(!n)return toast('Give the pack a name');st.packs.push({id:uid(),name:n,period:$('#pp').value,classes:Math.max(1,+$('#pc').value||1),price:Math.max(0,+$('#pr').value||0)});save();toast('Pack added');render()};
 }
 document.addEventListener('click',e=>{
@@ -395,6 +439,9 @@ function report(st,ws){
     if(!st.closedDays.includes(d.getDay()))HOURS.filter(h=>!st.slotsOff.includes(h)).forEach(h=>{const bk=slotBk(st.id,k,h);r.slots++;day.slots++;r.spots+=st.spots;r.booked+=bk.length;day.booked+=bk.length;bk.length?r.held++:r.empty++;
       bk.forEach(b=>{if(b.attended===true){r.attended++;day.attended++}else if(b.attended===false)r.noshow++;else if(startOf(k,h)<=now)r.unmarked++;isPaid(user(b.userId),d)?r.paid++:r.unpaid++})});
     r.days.push(day)}
+  const we=addDays(ws,7);r.card=0;r.eft=0;r.cash=0;
+  DB.payments.forEach(p=>{const u=user(p.userId);if(!u||u.studioId!==st.id)return;const t=new Date(p.at);if(t<ws||t>=we)return;r[p.method==='pos'?'card':(p.method||'cash')]+=p.amount});
+  r.takings=r.card+r.eft+r.cash;
   r.fill=r.spots?Math.round(r.booked/r.spots*100):0;return r;
 }
 function dashView(){
@@ -402,24 +449,24 @@ function dashView(){
   const reps=list.map(s=>({s,r:report(s,ws)}));const T=k=>reps.reduce((a,x)=>a+x.r[k],0);
   let html=`<h2>Franchise dashboard</h2><div class="row"><div class="sp"><label for="ds">Studio</label><select id="ds"><option value="all">All studios (${DB.studios.length})</option>${DB.studios.map(s=>`<option value="${esc(s.id)}" ${s.id===dashStudio?'selected':''}>${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select></div></div>
   <div class="row" style="margin:.8rem 0"><button class="sec sm" id="dwp" aria-label="Previous week">‹</button><b class="sp" style="text-align:center">Week of ${fmtD(ws)} – ${fmtD(addDays(ws,6))}</b><button class="sec sm" id="dwn" aria-label="Next week">›</button></div>
-  <div class="stats">${[['Bookings',T('booked')],['Attended',T('attended')],['No-shows',T('noshow')],['Paid',T('paid')],['Unpaid',T('unpaid')],['Classes held',T('held')],['Empty slots',T('empty')],['Fill rate',(T('spots')?Math.round(T('booked')/T('spots')*100):0)+'%']].map(([l,v])=>`<div class="stat"><b>${v}</b><span class="mute">${l}</span></div>`).join('')}</div>`;
+  <div class="stats">${[['Bookings',T('booked')],['Attended',T('attended')],['No-shows',T('noshow')],['Paid',T('paid')],['Unpaid',T('unpaid')],['Classes held',T('held')],['Empty slots',T('empty')],['Fill rate',(T('spots')?Math.round(T('booked')/T('spots')*100):0)+'%'],['Takings',R(T('takings'))],['Card',R(T('card'))],['EFT',R(T('eft'))],['Cash',R(T('cash'))]].map(([l,v])=>`<div class="stat"><b>${v}</b><span class="mute">${l}</span></div>`).join('')}</div>`;
   if(dashStudio==='all'){
-    html+=`<div class="card"><h3>Weekly report per studio</h3><div class="scroll"><table><thead><tr><th>Studio</th><th>Booked</th><th>Attended</th><th>No-show</th><th>Not marked</th><th>Paid</th><th>Unpaid</th><th>Held</th><th>Empty</th><th>Fill</th></tr></thead><tbody>
-    ${reps.map(({s,r})=>`<tr><td><a href="#" data-pick="${s.id}" style="color:var(--cy)">${esc(s.name)}</a></td><td>${r.booked}</td><td>${r.attended}</td><td>${r.noshow}</td><td>${r.unmarked}</td><td>${r.paid}</td><td>${r.unpaid}</td><td>${r.held}</td><td>${r.empty}</td><td>${r.fill}%</td></tr>`).join('')}</tbody></table></div></div>`;
+    html+=`<div class="card"><h3>Weekly report per studio</h3><div class="scroll"><table><thead><tr><th>Studio</th><th>Booked</th><th>Attended</th><th>No-show</th><th>Not marked</th><th>Paid</th><th>Unpaid</th><th>Held</th><th>Empty</th><th>Fill</th><th>Card</th><th>EFT</th><th>Cash</th><th>Takings</th></tr></thead><tbody>
+    ${reps.map(({s,r})=>`<tr><td><a href="#" data-pick="${s.id}" style="color:var(--cy)">${esc(s.name)}</a></td><td>${r.booked}</td><td>${r.attended}</td><td>${r.noshow}</td><td>${r.unmarked}</td><td>${r.paid}</td><td>${r.unpaid}</td><td>${r.held}</td><td>${r.empty}</td><td>${r.fill}%</td><td>${R(r.card)}</td><td>${R(r.eft)}</td><td>${R(r.cash)}</td><td><b>${R(r.takings)}</b></td></tr>`).join('')}</tbody></table></div></div>`;
   }else{
     const {s,r}=reps[0],o=user(s.ownerId),mx=Math.max(1,...r.days.map(d=>d.booked));
-    html+=`<div class="card"><h3>${esc(s.name)}</h3><p class="mute" style="margin-top:0">Owner: ${esc(fullName(o))} · ${esc(o.phone)} · ${s.spots} spots per class · ${r.slots} class slots this week</p>
+    html+=`<div class="card"><h3>${esc(s.name)}</h3><p class="mute" style="margin-top:0">Owner: ${esc(fullName(o))} · ${esc(o.phone)} · ${s.spots} spots per class · ${r.slots} class slots this week<br>Takings this week: <b style="color:var(--ink)">${R(r.takings)}</b> (card ${R(r.card)} · EFT ${R(r.eft)} · cash ${R(r.cash)}) · PayFast ${s.payfast?'connected':'not connected'}</p>
     ${r.days.map(d=>`<div class="row" style="margin:.35rem 0"><span style="width:6.5rem" class="mute">${fmtD(d.d)}</span><div class="sp"><div class="bar" style="height:14px"><i style="width:${d.booked/mx*100}%"></i></div></div><span style="width:7rem;text-align:right">${d.slots?`${d.booked} booked · ${d.attended} att.`:'closed'}</span></div>`).join('')}</div>
     <div class="card"><h3>Bookings this week</h3><div class="scroll"><table><thead><tr><th>Date</th><th>Class</th><th>Member</th><th>Attended</th><th>Paid</th></tr></thead><tbody>
     ${DB.bookings.filter(b=>b.studioId===s.id&&b.status==='booked'&&parseDk(b.date)>=ws&&parseDk(b.date)<addDays(ws,7)).sort((a,b)=>startOf(a.date,a.hour)-startOf(b.date,b.hour)).map(b=>{const u=user(b.userId);
-      return `<tr><td>${fmtD(parseDk(b.date))}</td><td>${pad(b.hour)}:00</td><td>${esc(fullName(u))}${hasHealth(u)?' <span class="warn">⚠</span>':''}</td><td>${b.attended===true?'Yes':b.attended===false?'No':'—'}</td><td>${isPaid(u,parseDk(b.date))?'Yes':'No'}</td></tr>`}).join('')||'<tr><td colspan="5" class="mute">No bookings this week</td></tr>'}</tbody></table></div></div>
+      return `<tr><td>${fmtD(parseDk(b.date))}</td><td>${pad(b.hour)}:00</td><td>${esc(fullName(u))}${hasHealth(u)?' <span class="warn">⚠</span>':''}</td><td>${b.attended===true?'Yes':b.attended===false?'No':'—'}</td><td>${(()=>{const p=payOf(u,parseDk(b.date));return p?'Yes · '+PMS[p.method||'cash']:'No'})()}</td></tr>`}).join('')||'<tr><td colspan="5" class="mute">No bookings this week</td></tr>'}</tbody></table></div></div>
     <h3>Members</h3>${DB.users.filter(u=>u.role==='attendee'&&u.studioId===s.id).map(u=>memberCard(u,false)).join('')}`;
   }
   html+=`<button class="sec" id="csv" style="width:100%;margin-top:.6rem">Copy weekly report (CSV)</button>`;
   $('#view').innerHTML=html;
   $('#ds').onchange=()=>{dashStudio=$('#ds').value;openMember=null;render()};
   $('#dwp').onclick=()=>{dashWeek--;render()};$('#dwn').onclick=()=>{dashWeek++;render()};
-  $('#csv').onclick=()=>{const rows=[['Week','Studio','Booked','Attended','No-show','Not marked','Paid','Unpaid','Classes held','Empty slots','Fill %'],...reps.map(({s,r})=>[dk(ws),s.name,r.booked,r.attended,r.noshow,r.unmarked,r.paid,r.unpaid,r.held,r.empty,r.fill])];
+  $('#csv').onclick=()=>{const rows=[['Week','Studio','Booked','Attended','No-show','Not marked','Paid','Unpaid','Classes held','Empty slots','Fill %','Card R','EFT R','Cash R','Takings R'],...reps.map(({s,r})=>[dk(ws),s.name,r.booked,r.attended,r.noshow,r.unmarked,r.paid,r.unpaid,r.held,r.empty,r.fill,r.card,r.eft,r.cash,r.takings])];
     const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
     navigator.clipboard.writeText(csv).then(()=>toast('Report copied — paste into Excel'),()=>modal(`<h3>Weekly report</h3><textarea rows="8">${esc(csv)}</textarea><button style="width:100%;margin-top:1rem" data-a="close">Close</button>`))};
 }
