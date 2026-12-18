@@ -105,7 +105,7 @@ const WAIVER_HTML=`<b>SA Jump-Aholics – Liability Waiver and Health Declaratio
 <li><b>Medical advice.</b> I understand that the studio does not give medical advice and that I should consult a physician if I am unsure whether rebounding is safe for me.</li>
 <li><b>Personal belongings.</b> The studio is not responsible for the loss of, or damage to, personal belongings brought to the studio.</li></ol>`;
 const MEMBERSHIP_CLAUSE='My membership continues month to month like a gym membership. I must give one calendar month\'s written notice (through the app) to cancel, and I remain liable for payment during the notice period.';
-const OWNER_CLAUSE='I confirm that I am the owner (or authorised manager) of this SA Jump-Aholics studio. The studio only goes live once the franchise has approved it.';
+const OWNER_CLAUSE='I confirm that I am the owner (or authorised manager) of this SA Jump-Aholics studio.';
 
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
@@ -195,7 +195,6 @@ function closeModal(){$('#modal').style.display='none'}
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
 function ask(msg,ok){modal(`<p>${esc(msg)}</p><div class="row"><button class="sec sp" data-a="close">Back</button><button class="sp" id="askOk">Yes, continue</button></div>`);$('#askOk').onclick=()=>{closeModal();ok()}}
 document.addEventListener('click',e=>{if(e.target.closest('[data-a="close"]'))closeModal()});
-const isFranchiseLink=new URLSearchParams(location.search).has('franchise');
 
 // ---------- auth screens ----------
 function loginView(msg){
@@ -225,7 +224,7 @@ async function regView(){
   $('#hdr').hidden=true;$('#tabs').hidden=true;
   $('#view').innerHTML=`<div class="login"><p class="mute" style="text-align:center">Loading…</p></div>`;
   let studios=[];try{studios=await loadStudiosForSignup()}catch(e){showErr(e)}
-  const roles=[['attendee','Attendee','I want to book classes'],['owner','Studio owner','I run a Jump-Aholics studio'],...(isFranchiseLink?[['franchise','Franchise office','Head office account']]:[])];
+  const roles=[['attendee','Attendee','I want to book classes'],['owner','Studio owner','I run a Jump-Aholics studio']];
   $('#view').innerHTML=`<div class="login" style="max-width:540px"><h2 style="color:var(--or)">Join Jump-Aholics</h2>
   <form id="rf" class="card" novalidate>
   <label>I am registering as</label>
@@ -248,18 +247,17 @@ async function regView(){
   <label class="chk"><input type="checkbox" id="rwv"><span>I have read, understood and accept the SA Jump-Aholics Liability Waiver and Health Declaration.</span></label>`:''}
   ${regRole==='owner'?`
   <h3 style="margin-top:1.2rem">Studio details</h3>
-  <p class="mute" style="margin-top:0">This goes to the franchise for approval. Members can register at your studio once it's approved.</p>
+  <p class="mute" style="margin-top:0">Your studio appears on the franchise dashboard as soon as you register, and members can join it straight away.</p>
   <label for="osn">Studio name</label><input id="osn" placeholder="e.g. Jump-Aholics Springs">
   <label for="ost">Town or suburb</label><input id="ost" placeholder="e.g. Springs">
   <label for="osa">Physical address</label><textarea id="osa" rows="2" placeholder="Street address of the studio"></textarea>
   <label for="osp">Studio contact number</label><input id="osp" type="tel" placeholder="Number members can call">
   <label for="osc">Spots per class (number of rebounders)</label><input id="osc" type="number" min="1" max="40" value="10">
   <label>Open days</label><div class="row">${[1,2,3,4,5,6,0].map(d=>`<label class="chk" style="margin:.2rem .6rem .2rem 0"><input type="checkbox" data-rod="${d}" ${d===0?'':'checked'}>${DAYN[d]}</label>`).join('')}</div>
-  <p class="mute">You can set class times, packs and prices under Studio settings once you're approved.</p>
+  <p class="mute">After registering, set your class times, packs and prices under Studio settings.</p>
   <label class="chk"><input type="checkbox" id="rpop"><span>I consent to SA Jump-Aholics processing my personal information and my studio's details under POPIA.</span></label>
   <label class="chk"><input type="checkbox" id="rown"><span>${esc(OWNER_CLAUSE)}</span></label>`:''}
-  ${regRole==='franchise'?`<p class="mute">Franchise office accounts are activated by the app administrator after registration.</p>`:''}
-  <div class="err" id="rerr"></div>
+    <div class="err" id="rerr"></div>
   <button id="rbtn" style="width:100%;margin-top:.8rem">Create account</button></form>
   <button class="sec" id="toLogin" style="width:100%">I already have an account</button></div>`;
   $$('[name=rrole]').forEach(r=>r.onchange=()=>{regRole=r.value;regView()});
@@ -296,7 +294,7 @@ async function regView(){
     if(res&&res.user&&Array.isArray(res.user.identities)&&res.user.identities.length===0){b.disabled=false;b.textContent='Create account';return err('That email address is already registered. Try signing in instead.')}
     if(regRole==='attendee'&&data.studio_id){try{await sb.from('alerts').insert({studio_id:data.studio_id,body:`New member: ${data.name} ${data.surname}${/^none\.?$/i.test(data.health)?'':' ⚠ health note'}`})}catch(e){}}
     regRole='attendee';
-    if(!res.session)loginView(`<b>Account created.</b><br><span class="mute">We've sent a confirmation link to ${esc(em)}. Open it, then sign in here.${data.signup_as==='owner'?' Your studio will be live once the franchise approves it.':''}</span>`);
+    if(!res.session)loginView(`<b>Account created.</b><br><span class="mute">We've sent a confirmation link to ${esc(em)}. Open it, then sign in here.</span>`);
   };
 }
 
@@ -502,15 +500,15 @@ function report(st,ws){
 const activeStudios=()=>DB.studios.filter(s=>s.status==='active');
 function dashView(){
   const act_=activeStudios();if(dashStudio!=='all'&&!studio(dashStudio))dashStudio='all';
-  const pending=DB.studios.filter(s=>s.status==='pending');
   const ws=monday(addDays(new Date(),dashWeek*7)),list=dashStudio==='all'?act_:[studio(dashStudio)];
   const reps=list.map(s=>({s,r:report(s,ws)}));const T=k=>reps.reduce((a,x)=>a+x.r[k],0);
   let html=`<h2>Franchise dashboard</h2>`;
-  if(pending.length)html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">${pending.length} studio${pending.length>1?'s':''} waiting for approval</b> <button class="sm" data-tab="studios" style="margin-left:.5rem">Review</button></div>`;
+  const fresh=act_.filter(s=>s.createdAt&&new Date(s.createdAt)>addDays(new Date(),-7));
+  if(fresh.length)html+=`<div class="card" style="border-color:var(--cy)"><b style="color:var(--cy)">${fresh.length} new studio${fresh.length>1?'s':''} registered this week:</b> ${fresh.map(s=>`<a href="#" data-pick="${s.id}" style="color:var(--ink)">${esc(s.name)}</a>`).join(', ')}</div>`;
   html+=`<div class="row"><div class="sp"><label for="ds">Studio</label><select id="ds"><option value="all">All studios (${act_.length})</option>${act_.map(s=>`<option value="${esc(s.id)}" ${s.id===dashStudio?'selected':''}>${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select></div></div>
   <div class="row" style="margin:.8rem 0"><button class="sec sm" id="dwp" aria-label="Previous week">‹</button><b class="sp" style="text-align:center">Week of ${fmtD(ws)} – ${fmtD(addDays(ws,6))}</b><button class="sec sm" id="dwn" aria-label="Next week">›</button></div>
   <div class="stats">${[['Bookings',T('booked')],['Attended',T('attended')],['No-shows',T('noshow')],['Paid',T('paid')],['Unpaid',T('unpaid')],['Classes held',T('held')],['Empty slots',T('empty')],['Fill rate',(T('spots')?Math.round(T('booked')/T('spots')*100):0)+'%'],['Takings',R(T('takings'))],['Card',R(T('card'))],['EFT',R(T('eft'))],['Cash',R(T('cash'))]].map(([l,v])=>`<div class="stat"><b>${v}</b><span class="mute">${l}</span></div>`).join('')}</div>`;
-  if(!act_.length)html+=`<div class="card mute">No approved studios yet. Studio owners register from the app's sign-up page, and you approve them under Studios.</div>`;
+  if(!act_.length)html+=`<div class="card mute">No studios yet. Studio owners appear here automatically as soon as they register in the app.</div>`;
   else if(dashStudio==='all'){
     html+=`<div class="card"><h3>Weekly report per studio</h3><div class="scroll"><table><thead><tr><th>Studio</th><th>Booked</th><th>Attended</th><th>No-show</th><th>Not marked</th><th>Paid</th><th>Unpaid</th><th>Held</th><th>Empty</th><th>Fill</th><th>Card</th><th>EFT</th><th>Cash</th><th>Takings</th></tr></thead><tbody>
     ${reps.map(({s,r})=>`<tr><td><a href="#" data-pick="${s.id}" style="color:var(--cy)">${esc(s.name)}</a></td><td>${r.booked}</td><td>${r.attended}</td><td>${r.noshow}</td><td>${r.unmarked}</td><td>${r.paid}</td><td>${r.unpaid}</td><td>${r.held}</td><td>${r.empty}</td><td>${r.fill}%</td><td>${R(r.card)}</td><td>${R(r.eft)}</td><td>${R(r.cash)}</td><td><b>${R(r.takings)}</b></td></tr>`).join('')}</tbody></table></div></div>`;
@@ -534,19 +532,14 @@ function dashView(){
 document.addEventListener('click',e=>{const p=e.target.closest('[data-pick]');if(p){e.preventDefault();dashStudio=p.dataset.pick;tab='dash';render();return}
   const t=e.target.closest('#view [data-tab]');if(t){tab=t.dataset.tab;render()}});
 function studioCard(s){const o=user(s.ownerId);const n=DB.users.filter(u=>u.role==='attendee'&&u.studioId===s.id).length;
-  return `<div class="card"><div class="row"><div class="sp"><b>${esc(s.name)}</b> <span class="mute">${esc(s.town)}</span>${s.status!=='active'?` <span class="tag" style="color:${s.status==='pending'?'#ffc04d':'var(--bad)'}">${s.status}</span>`:''}
-  <div class="mute">${esc(s.address)}${s.phone?' · '+esc(s.phone):''}<br>Owner: ${esc(fullName(o))}${o?' · '+esc(o.phone)+' · '+esc(o.email)+(o.idNumber?' · ID '+esc(o.idNumber):''):''}<br>${s.spots} spots per class · closed ${s.closedDays.length?s.closedDays.map(d=>DAYN[d]).join(', '):'never'}${s.status==='active'?` · ${n} members · ${s.packs.length} packs`:` · registered ${fmtDT(s.createdAt)}`}</div></div>
-  ${s.status==='pending'?`<button class="sm yes" data-approve="${s.id}">Approve</button><button class="sm sec" data-reject="${s.id}">Reject</button>`:s.status==='active'?`<button class="sm sec" data-pick="${s.id}">View</button>`:`<button class="sm sec" data-approve="${s.id}">Approve</button>`}</div></div>`}
+  return `<div class="card"><div class="row"><div class="sp"><b>${esc(s.name)}</b> <span class="mute">${esc(s.town)}</span>${s.createdAt&&new Date(s.createdAt)>addDays(new Date(),-7)?' <span class="tag" style="color:var(--cy)">new</span>':''}
+  <div class="mute">${esc(s.address)}${s.phone?' · '+esc(s.phone):''}<br>Owner: ${esc(fullName(o))}${o?' · '+esc(o.phone)+' · '+esc(o.email)+(o.idNumber?' · ID '+esc(o.idNumber):''):''}<br>${s.spots} spots per class · closed ${s.closedDays.length?s.closedDays.map(d=>DAYN[d]).join(', '):'never'} · ${n} members · ${s.packs.length} packs<br>Registered ${fmtDT(s.createdAt)}</div></div>
+  ${s.status==='active'?`<button class="sm sec" data-pick="${s.id}">View</button>`:''}</div></div>`}
 function studiosView(){
-  const pend=DB.studios.filter(s=>s.status==='pending'),act_=activeStudios(),rej=DB.studios.filter(s=>s.status==='rejected');
-  $('#view').innerHTML=`<h2>Studios</h2>
-  <h3>Waiting for approval</h3>${pend.map(studioCard).join('')||'<div class="card mute">No studios waiting. New studio owners register from the app\'s sign-up page by choosing “Studio owner”.</div>'}
-  <h3 style="margin-top:1.2rem">Approved studios (${act_.length})</h3>${act_.map(studioCard).join('')||'<div class="card mute">None yet.</div>'}
-  ${rej.length?`<h3 style="margin-top:1.2rem">Not approved</h3>${rej.map(studioCard).join('')}`:''}`;
+  const list=activeStudios().slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
+  $('#view').innerHTML=`<h2>Studios (${list.length})</h2><p class="mute" style="margin-top:0">Studio owners appear here automatically when they register, newest first.</p>
+  ${list.map(studioCard).join('')||'<div class="card mute">No studios yet. Studio owners register from the app\'s sign-up page by choosing “Studio owner”.</div>'}`;
 }
-document.addEventListener('click',e=>{if(!me||me.role!=='franchise')return;
-  const a=e.target.closest('[data-approve]');if(a){const s=studio(a.dataset.approve);ask(`Approve ${s.name}? ${fullName(user(s.ownerId))} becomes its studio owner and members can register there.`,()=>act(async()=>{await q(sb.rpc('approve_studio',{p_studio:s.id}))},`${s.name} approved`));return}
-  const r=e.target.closest('[data-reject]');if(r){const s=studio(r.dataset.reject);ask(`Reject ${s.name}? The owner will see that the studio was not approved.`,()=>act(async()=>{await q(sb.rpc('reject_studio',{p_studio:s.id}))},`${s.name} not approved`))}});
 
 // ---------- start ----------
 // the Supabase client must not be called inside its own auth callback, so the work is deferred
