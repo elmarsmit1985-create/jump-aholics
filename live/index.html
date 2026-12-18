@@ -303,7 +303,36 @@ function ask(msg,ok){modal(`<p>${esc(msg)}</p><div class="row"><button class="se
 document.addEventListener('click',e=>{if(e.target.closest('[data-a="close"]'))closeModal()});
 
 // ---------- auth screens ----------
+// ---------- phones: install first ----------
+// On a phone, the app is only used from the home screen. In the browser it shows just the install screen.
+const UA=navigator.userAgent;
+const isPhone=/Android|iPhone|iPad|iPod|Mobile/i.test(UA)||(/Macintosh/.test(UA)&&navigator.maxTouchPoints>1);
+const inAppBrowser=/FBAN|FBAV|FB_IAB|Instagram|Line\/|; wv\)|GSA\//i.test(UA);
+const authLink=/access_token|type=recovery|error_description/.test(location.hash)||/[?&]code=/.test(location.search);
+let gateTried=false,gateDone=false;
+function gated(){let skip=false;try{skip=sessionStorage.getItem('ja_browser')==='1'}catch(e){}return isPhone&&!standalone()&&!authLink&&!skip}
+function gateView(){
+  $('#hdr').hidden=true;$('#tabs').hidden=true;
+  const iosSafari=isIOS&&!/CriOS|FxiOS|EdgiOS/i.test(UA);
+  let body;
+  if(gateDone)body=`<div class="card" style="border-color:var(--ok)"><h3 style="color:var(--ok)">Installed</h3><p style="margin:0">Close this page and open <b>Jump-Aholics</b> from your home screen to sign in or register.</p></div>`;
+  else if(inAppBrowser)body=`<div class="card"><h3>Open in your phone's browser</h3><p class="mute" style="margin-top:0">The app can't be installed from inside this app. Tap the <b>⋮</b> or <b>…</b> menu and choose <b>Open in Chrome</b> (Android) or <b>Open in Safari</b> (iPhone), then tap Install app.</p></div>`;
+  else if(isIOS)body=`<div class="card"><h3>Install on iPhone</h3>${iosSafari?'':'<p class="warn" style="margin-top:0">Open this link in Safari first.</p>'}<ol class="steps"><li>Tap the <b>Share</b> button <span class="mute">(the square with an arrow, at the bottom of Safari)</span>.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>, then open <b>Jump-Aholics</b> from your home screen.</li></ol></div>`;
+  else body=`<div class="card"><button style="width:100%;font-size:1.1rem;min-height:54px" data-gate="install">Install app</button>
+    ${gateTried?`<ol class="steps" style="margin-top:1rem"><li>Tap the <b>⋮</b> menu at the top right of your browser.</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Open <b>Jump-Aholics</b> from your home screen.</li></ol>`:''}
+    <p class="mute" style="margin:.8rem 0 0">Already installed? Open Jump-Aholics from your home screen.</p></div>`;
+  $('#view').innerHTML=`<div class="login"><img class="logo" src="${LOGO}" alt="SA Jump-Aholics logo">
+  <h1 style="text-align:center;color:var(--or)">Jump-Aholics</h1><p class="mute" style="text-align:center">Rebounding fitness studios</p>
+  ${gateDone?'':`<p style="text-align:center">Install the app on your phone to book classes and manage your studio. Do it once — after that it opens full screen from your home screen.</p>`}
+  ${body}${(gateTried||isIOS||inAppBrowser)&&!gateDone?`<p style="text-align:center;margin-top:1rem"><a href="#" data-gate="browser" class="mute">Can't install? Continue in the browser</a></p>`:''}</div>`;
+}
+document.addEventListener('click',async e=>{const g=e.target.closest('[data-gate]');if(!g)return;e.preventDefault();
+  if(g.dataset.gate==='browser'){try{sessionStorage.setItem('ja_browser','1')}catch(x){}return session?render():loginView()}
+  if(deferredInstall){deferredInstall.prompt();const c=await deferredInstall.userChoice.catch(()=>null);deferredInstall=null;if(c&&c.outcome==='accepted')gateDone=true}
+  gateTried=true;gateView()});
+addEventListener('appinstalled',()=>{if(gated()){gateDone=true;gateView()}});
 function loginView(msg){
+  if(gated())return gateView();
   $('#hdr').hidden=true;$('#tabs').hidden=true;
   $('#view').innerHTML=`<div class="login"><img class="logo" src="${LOGO}" alt="SA Jump-Aholics logo">
   <h1 style="text-align:center;color:var(--or)">Jump-Aholics</h1><p class="mute" style="text-align:center">Rebounding fitness studios</p>
@@ -329,6 +358,7 @@ async function loadStudiosForSignup(){
   return st.map(s=>({...s,packs:pk.filter(p=>p.studio_id===s.id)}));
 }
 async function regView(){
+  if(gated())return gateView();
   $('#hdr').hidden=true;$('#tabs').hidden=true;
   $('#view').innerHTML=`<div class="login"><p class="mute" style="text-align:center">Loading…</p></div>`;
   let studios=[];try{studios=await loadStudiosForSignup()}catch(e){showErr(e)}
@@ -411,6 +441,7 @@ const TABS={attendee:[['book','Book'],['mine','My bookings'],['profile','Profile
 const tabsFor=u=>u.role==='franchise'&&u.studioId?[['dash','Dashboard'],['studios','Studios'],['schedule','My studio'],['members','Members'],['settings','Settings']]:TABS[u.role];
 const runsStudio=u=>!!u&&!!u.studioId&&(u.role==='owner'||u.role==='franchise');
 function render(){
+  if(gated())return gateView();
   if(!session)return loginView();
   if(!me){$('#view').innerHTML=`<div class="login"><div class="card mute">Loading your account…</div></div>`;return}
   $('#hdr').hidden=false;$('#hlogo').src=LOGO;
