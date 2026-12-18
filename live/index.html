@@ -79,6 +79,7 @@ nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 <style>
 .wa{display:inline-flex;align-items:center;gap:.4rem;margin-top:.45rem;padding:.4rem .75rem;min-height:36px;border-radius:10px;background:#1f8f4e;color:#fff;font-weight:600;font-size:.88rem;text-decoration:none}
 .wa:focus-visible{outline:3px solid var(--cy);outline-offset:2px}
+.steps{padding-left:1.2rem;margin:.4rem 0 .8rem}.steps li{margin:.35rem 0}
 .note{padding:.35rem 0;border-top:1px solid var(--line)}.note:first-of-type{border-top:0}
 </style>
 <header id="hdr" class="row" hidden>
@@ -254,6 +255,21 @@ function pushCard(){
 function notesCard(n){const list=(DB.notes||[]).slice(0,n||5);if(!list.length)return'';
   return `<div class="card"><h3>Latest notifications</h3>${list.map(x=>`<div class="note"><b>${esc(x.title)}</b> <span class="mute">${fmtDT(x.at)}</span><div>${esc(x.text)}</div></div>`).join('')}</div>`}
 const pushNudge=()=>{let dismissed=false;try{dismissed=localStorage.getItem('ja_push_nudge')==='1'}catch(e){}return !pushOn&&!dismissed?pushCard().replace('</button></div>',`</button> <button class="sec sm" data-push="later">Not now</button></div>`):''};
+// ---------- install on the home screen ----------
+let deferredInstall=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e});
+addEventListener('appinstalled',()=>{deferredInstall=null;$$('.installcard').forEach(x=>x.remove());toast('Installed — open Jump-Aholics from your home screen')});
+function installCard(){
+  if(standalone())return'';let later=false;try{later=localStorage.getItem('ja_install_later')==='1'}catch(e){}if(later&&session)return'';
+  return `<div class="card installcard" style="border-color:var(--or)"><div class="row"><img src="../icon-192.png" alt="" width="44" height="44" style="border-radius:10px"><div class="sp"><b>Install the Jump-Aholics app</b><div class="mute">Do it once, then open it from your home screen — full screen, no browser bar.</div></div></div>
+  <div class="row" style="margin-top:.6rem"><button class="sp" data-install="go">Install app</button>${session?'<button class="sec sm" data-install="later">Not now</button>':''}</div></div>`}
+async function doInstall(){
+  if(deferredInstall){deferredInstall.prompt();const c=await deferredInstall.userChoice.catch(()=>null);deferredInstall=null;if(c&&c.outcome==='accepted')$$('.installcard').forEach(x=>x.remove());return}
+  if(isIOS)return modal(`<h3>Install on iPhone</h3><ol class="steps"><li>Tap the <b>Share</b> button <span class="mute">(the square with an arrow, at the bottom of Safari)</span>.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. Then open Jump-Aholics from your home screen.</li></ol><p class="mute">If you don't see “Add to Home Screen”, open this page in Safari first.</p><button style="width:100%" data-a="close">OK</button>`);
+  modal(`<h3>Install the app</h3><ol class="steps"><li><b>Android:</b> tap the <b>⋮</b> menu at the top right of Chrome, then <b>Install app</b> (or <b>Add to Home screen</b>).</li><li><b>Computer:</b> click the install icon at the right end of the address bar in Chrome or Edge.</li></ol><p class="mute">Then open Jump-Aholics from your home screen or apps list.</p><button style="width:100%" data-a="close">OK</button>`);
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-install]');if(!b)return;
+  if(b.dataset.install==='go')doInstall();else{try{localStorage.setItem('ja_install_later','1')}catch(x){}$$('.installcard').forEach(x=>x.remove())}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-push]');if(!b)return;const v=b.dataset.push;
   if(v==='on')enablePush();else if(v==='off')disablePush();else{try{localStorage.setItem('ja_push_nudge','1')}catch(x){}render()}});
 async function alertOwner(sid,text){try{await q(sb.from('alerts').insert({studio_id:sid,body:text}))}catch(e){console.warn(e)}}
@@ -271,7 +287,7 @@ function loginView(msg){
   $('#hdr').hidden=true;$('#tabs').hidden=true;
   $('#view').innerHTML=`<div class="login"><img class="logo" src="${LOGO}" alt="SA Jump-Aholics logo">
   <h1 style="text-align:center;color:var(--or)">Jump-Aholics</h1><p class="mute" style="text-align:center">Rebounding fitness studios</p>
-  ${msg?`<div class="card" style="border-color:var(--cy)">${msg}</div>`:''}
+  ${msg?`<div class="card" style="border-color:var(--cy)">${msg}</div>`:''}${installCard()}
   <form id="lf" class="card"><label for="lu">Email address</label><input id="lu" type="email" autocomplete="email" required>
   <label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>
   <div class="err" id="lerr"></div><button id="lbtn" style="width:100%;margin-top:1rem">Sign in</button>
@@ -420,7 +436,7 @@ function bookView(){
   if(!st){$('#view').innerHTML='<div class="card mute">Your studio could not be loaded.</div>';return}
   ensureCounts(st.id,monday(d));
   const used=pk?usedInPeriod(me,pk,d):0;
-  let html=`<h2>Book a class</h2>`+pushNudge()+notesCard(3);
+  let html=installCard()+`<h2>Book a class</h2>`+pushNudge()+notesCard(3);
   if(opts.length>1)html+=`<label for="bs">Studio</label><select id="bs">${opts.map(id=>`<option value="${esc(id)}" ${id===bookStudio?'selected':''}>${esc(studio(id).name)}${id===me.studioId?' (home)':' (linked studio)'}</option>`).join('')}</select>`;
   html+=weekStrip(st);
   html+=pk?`<p class="mute">${esc(pk.name)} · ${used} of ${pk.classes<99?pk.classes:'unlimited'} classes used this ${pk.period}. Cancel at least 2 hours before class.</p>`
@@ -494,7 +510,7 @@ function profileView(){
 // ---------- owner ----------
 function scheduleView(){
   const st=studio(me.studioId),d=parseDk(selDay),now=new Date();
-  let html=`<h2>${esc(st.name)} schedule</h2>`+pushNudge()+notesCard(5);
+  let html=installCard()+`<h2>${esc(st.name)} schedule</h2>`+pushNudge()+notesCard(5);
   if(!st.packs.length)html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">Set up your packs</b><p class="mute" style="margin:.3rem 0 0">Add your weekly and monthly packs and prices under Studio settings, so members can choose one and book.</p></div>`;
   html+=weekStrip(st)+`<h3>${fmtD(d)}</h3>`;
   if(st.closedDays.includes(d.getDay()))html+=`<div class="card mute">Closed on ${DAYN[d.getDay()]}s. Change this under Studio settings.</div>`;
@@ -585,7 +601,7 @@ function dashView(){
   const act_=activeStudios();if(dashStudio!=='all'&&!studio(dashStudio))dashStudio='all';
   const ws=monday(addDays(new Date(),dashWeek*7)),list=dashStudio==='all'?act_:[studio(dashStudio)];
   const reps=list.map(s=>({s,r:report(s,ws)}));const T=k=>reps.reduce((a,x)=>a+x.r[k],0);
-  let html=`<h2>Franchise dashboard</h2>`+pushNudge()+notesCard(5);
+  let html=installCard()+`<h2>Franchise dashboard</h2>`+pushNudge()+notesCard(5);
   const fresh=act_.filter(s=>s.createdAt&&new Date(s.createdAt)>addDays(new Date(),-7));
   if(fresh.length)html+=`<div class="card" style="border-color:var(--cy)"><b style="color:var(--cy)">${fresh.length} new studio${fresh.length>1?'s':''} registered this week:</b> ${fresh.map(s=>`<a href="#" data-pick="${s.id}" style="color:var(--ink)">${esc(s.name)}</a>`).join(', ')}</div>`;
   html+=`<div class="row"><div class="sp"><label for="ds">Studio</label><select id="ds"><option value="all">All studios (${act_.length})</option>${act_.map(s=>`<option value="${esc(s.id)}" ${s.id===dashStudio?'selected':''}>${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select></div></div>
