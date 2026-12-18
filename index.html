@@ -159,7 +159,7 @@ function seed(){
       }});
   }
   atts.forEach((u,i)=>{const st=db.studios.find(s=>s.id===u.studioId);const pk=st.packs.find(p=>p.id===u.membership.packId);
-    if(i%4===3){u.payPref='studio';return}
+    if(i%4===3){u.payPref='cash';return}
     let m=['card','cash','eft','pos'][Math.floor(i/3)];if(!st.payfast&&m==='card')m='cash';
     [today,addDays(today,-7)].forEach(d=>{const k=periodKey(pk,d);if(!db.payments.some(p=>p.userId===u.id&&p.key===k))db.payments.push({userId:u.id,key:k,amount:pk.price,at:d.toISOString(),method:m,ref:m==='card'?'PF'+uid().toUpperCase():undefined})});
     if(m==='card'&&pk.period==='month')u.debitOrder=true});
@@ -326,7 +326,9 @@ function mineView(){
 // ---------- payments ----------
 function payBlock(u){const pk=packOf(u);if(!pk)return'';const p=payOf(u,new Date()),st=studio(u.studioId);
   if(p)return `<p class="mute" style="margin:.3rem 0 0">Paid ${R(p.amount)} by ${PM[p.method||'cash']} · ${fmtDT(p.at)}${p.ref?' · ref '+esc(p.ref):''}${u.debitOrder?'<br>Monthly debit order active':''}</p>`;
-  return `<div class="row" style="margin-top:.6rem">${st.payfast?`<button class="sp" data-paycard="1">Pay ${R(pk.price)} by card</button>`:''}<button class="sec sp" data-paystudio="1">${u.payPref==='studio'?'✓ Paying cash or EFT at studio':'Pay cash or EFT at studio'}</button></div>`}
+  const pref=u.payPref==='studio'?'cash':u.payPref;
+  return `<div class="row" style="margin-top:.6rem">${st.payfast?`<button class="sp" data-paycard="1">💳 Pay ${R(pk.price)} by card</button>`:''}<button class="${pref==='cash'?'yes':'sec'} sp" data-paypref="cash">${pref==='cash'?'✓ ':''}💵 Pay cash at studio</button><button class="${pref==='eft'?'yes':'sec'} sp" data-paypref="eft">${pref==='eft'?'✓ ':''}🏦 Pay by EFT</button></div>
+  ${pref?`<p class="mute" style="margin:.4rem 0 0">${pref==='cash'?`Bring ${R(pk.price)} cash to your next class. Your studio owner marks it as paid.`:`Pay ${R(pk.price)} by EFT using your name as reference. Your studio owner marks it as paid once it reflects.`}</p>`:''}`}
 function payfastCheckout(u){const st=studio(u.studioId),pk=packOf(u);if(!pk)return;
   if(!st.payfast)return modal(`<h3>Card payments not set up</h3><p>${esc(st.name)} doesn't take card payments in the app yet. Please pay cash or EFT at the studio.</p><button style="width:100%" data-a="close">OK</button>`);
   modal(`<div style="background:#fff;color:#1b1c36;border-radius:10px;padding:.6rem .9rem;margin-bottom:.8rem"><b>PayFast</b> <span style="color:#555">· secure checkout</span></div>
@@ -343,7 +345,7 @@ function payfastCheckout(u){const st=studio(u.studioId),pk=packOf(u);if(!pk)retu
 }
 document.addEventListener('click',e=>{if(!me||me.role!=='attendee')return;
   if(e.target.closest('[data-paycard]')){payfastCheckout(me);return}
-  if(e.target.closest('[data-paystudio]')){const pk=packOf(me);me.payPref='studio';save();alertOwner(me.studioId,`${fullName(me)} will pay ${R(pk.price)} cash or EFT at the studio`);render()}});
+  const pp=e.target.closest('[data-paypref]');if(pp){const pk=packOf(me),m=pp.dataset.paypref;me.payPref=m;save();alertOwner(me.studioId,`${fullName(me)} will pay ${R(pk.price)} by ${m==='cash'?'cash at the studio':'EFT'}`);render()}});
 
 function healthHist(u){return u.health.map(h=>`<div class="hist ${h.orig?'orig':''}"><div class="mute">${h.orig?'Original declaration':'Health update'} · ${fmtDT(h.at)} · locked</div>${esc(h.text)}</div>`).join('')}
 function profileView(){
@@ -390,7 +392,7 @@ document.addEventListener('click',e=>{
   const m=e.target.closest('[data-member]');if(m){openMember=openMember===m.dataset.member?null:m.dataset.member;render()}
 });
 function memberCard(u,canPay){const pk=packOf(u),pay=payOf(u,new Date()),paid=!!pay,open=openMember===u.id,pm=pay?PMS[pay.method||'cash']:'';
-  return `<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?'<span class="warn">⚠</span>':''} ${u.membership.noticeAt?'<span class="tag">notice given</span>':''} ${!paid&&u.payPref==='studio'?'<span class="tag">pays at studio</span>':''} ${u.debitOrder?'<span class="tag">debit order</span>':''}<div class="mute">${esc(pk?pk.name:'—')} · ${pk?R(pk.price):''} · ${esc(u.phone)}</div></div>
+  return `<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?'<span class="warn">⚠</span>':''} ${u.membership.noticeAt?'<span class="tag">notice given</span>':''} ${!paid&&u.payPref?`<span class="tag">will pay ${u.payPref==='eft'?'EFT':'cash'}</span>`:''} ${u.debitOrder?'<span class="tag">debit order</span>':''}<div class="mute">${esc(pk?pk.name:'—')} · ${pk?R(pk.price):''} · ${esc(u.phone)}</div></div>
   ${canPay?`<button class="sm ${paid?'yes':''}" data-pay="${u.id}">${paid?'Paid ✓ · '+pm:'Mark paid'}</button>`:`<span class="tag" style="${paid?'color:var(--ok)':'color:#ffc04d'}">${paid?'paid · '+pm:'unpaid'}</span>`}<button class="sm sec" data-member="${u.id}">${open?'Hide':'Details'}</button></div>
   ${open?`<div class="mute" style="margin-top:.6rem">ID ${esc(u.idNumber)} · ${esc(u.email)} · @${esc(u.username)}<br>Member since ${fmtDT(u.membership.startedAt)}${u.membership.endsAt?' · ends '+fmtD(new Date(u.membership.endsAt)):''}<br>POPIA confirmed ${fmtDT(u.popiaAt)} · Waiver v${u.waiverV} accepted ${fmtDT(u.waiverAt)}</div><h3 style="margin-top:.8rem">Health history</h3>${healthHist(u)}`:''}</div>`}
 function membersView(){

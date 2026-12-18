@@ -44,7 +44,7 @@ create table public.profiles (
   member_since timestamptz default now(),
   notice_at timestamptz,
   ends_at timestamptz,
-  pay_pref text check (pay_pref in ('studio')),
+  pay_pref text check (pay_pref in ('cash','eft')),
   debit_order boolean not null default false,
   created_at timestamptz not null default now()
 );
