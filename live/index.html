@@ -76,6 +76,11 @@ nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 .role.on{border-color:var(--or);box-shadow:inset 0 0 0 1px var(--or)}
 .role:focus-within{outline:3px solid var(--cy);outline-offset:2px}
 </style>
+<style>
+.wa{display:inline-flex;align-items:center;gap:.4rem;margin-top:.45rem;padding:.4rem .75rem;min-height:36px;border-radius:10px;background:#1f8f4e;color:#fff;font-weight:600;font-size:.88rem;text-decoration:none}
+.wa:focus-visible{outline:3px solid var(--cy);outline-offset:2px}
+.note{padding:.35rem 0;border-top:1px solid var(--line)}.note:first-of-type{border-top:0}
+</style>
 <header id="hdr" class="row" hidden>
   <img id="hlogo" alt="SA Jump-Aholics logo">
   <div class="sp"><b>Jump-Aholics</b><div class="mute" id="hsub"></div></div>
@@ -189,10 +194,10 @@ async function loadLight(){
     pq=pq.or(f);
   }
   const [bk,pay,al]=await Promise.all([q(bq),q(pq),
-    me.role==='attendee'?Promise.resolve([]):q(sb.from('alerts').select('*').order('created_at',{ascending:false}).limit(30))]);
+    q(sb.from('notifications').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(20))]);
   DB.bookings=bk.map(b=>({id:b.id,userId:b.user_id,studioId:b.studio_id,date:b.class_date,hour:b.hour,status:b.status,attended:b.attended,at:b.created_at}));
   DB.payments=pay.map(p=>({id:p.id,userId:p.user_id,key:p.period_key,amount:+p.amount,at:p.paid_at,method:p.method,ref:p.ref,by:p.recorded_by}));
-  DB.alerts=al.map(a=>({id:a.id,studioId:a.studio_id,text:a.body,at:a.created_at}));
+  DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at}));
   DB.counts={};DB.countWeeks={};lastLight=Date.now();
 }
 async function loadAll(full=true){if(full||!lastFull||Date.now()-lastFull>15*60e3)await loadFull();await loadLight()}
@@ -210,9 +215,47 @@ function friendly(e){const m=(e&&(e.message||e.error_description))||String(e);
   if(/duplicate key.*id_number/i.test(m))return 'An account with this ID number already exists.';
   if(/rate limit/i.test(m))return 'Too many attempts. Please wait a few minutes and try again.';
   if(/Failed to fetch|NetworkError/i.test(m))return 'No internet connection. Please try again.';
+  if(/Registration failed|permission denied|NotAllowedError/i.test(m))return 'Notifications are blocked for this app. Allow them in your phone\'s settings, then try again.';
   return m.replace(/^.*?ERROR:\s*/,'')}
 function showErr(e){console.error(e);toast(friendly(e))}
-async function act(fn,ok){if(loading)return;loading=true;try{await fn();await loadAll(true);if(ok)toast(ok)}catch(e){showErr(e)}finally{loading=false}render()}
+async function act(fn,ok){if(loading)return false;loading=true;let done=false;try{await fn();done=true;await loadAll(true);if(ok)toast(ok)}catch(e){showErr(e)}finally{loading=false}render();return done}
+
+// ---------- WhatsApp (opens the free WhatsApp on this phone with the message typed) ----------
+function waNum(ph){let d=String(ph||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.startsWith('0'))d='27'+d.slice(1);return d.length>=10?d:''}
+function waLink(ph,text){const n=waNum(ph);return n?`https://wa.me/${n}?text=${encodeURIComponent(text)}`:''}
+function waBtn(ph,text,label){const l=waLink(ph,text);return l?`<a class="wa" href="${esc(l)}" target="_blank" rel="noopener">${WA_ICON}${esc(label||'WhatsApp')}</a>`:''}
+const WA_ICON='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
+const classTxt=(date,h)=>`${pad(h)}:00 class on ${fmtD(parseDk(date))}`;
+
+// ---------- phone notifications (web push) ----------
+const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+let pushOn=false;
+async function checkPush(){try{if(!pushSupported()||Notification.permission!=='granted')return pushOn=false;const r=await navigator.serviceWorker.ready;pushOn=!!(await r.pushManager.getSubscription())}catch(e){pushOn=false}return pushOn}
+function b64u(s){const p='='.repeat((4-s.length%4)%4);const b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))}
+async function enablePush(){
+  if(!pushSupported()){if(isIOS&&!standalone())return modal(`<h3>Add the app to your Home Screen first</h3><p>On iPhone, notifications only work once Jump-Aholics is on your Home Screen. In Safari tap <b>Share</b>, then <b>Add to Home Screen</b>, open the app from there, and tap “Turn on notifications” again.</p><button style="width:100%" data-a="close">OK</button>`);
+    return toast('This browser can\'t show notifications. Try Chrome on Android, or the app on your iPhone Home Screen.')}
+  try{
+    const perm=await Notification.requestPermission();if(perm!=='granted')return toast('Notifications are blocked. Allow them for this app in your phone\'s settings.');
+    const key=await q(sb.rpc('vapid_public_key'));if(!key)return toast('Notifications are not set up yet. Please try again later.');
+    const reg=await navigator.serviceWorker.ready;
+    const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)});
+    const j=sub.toJSON();await q(sb.rpc('save_push_subscription',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth}));
+    pushOn=true;toast('Notifications are on for this phone');render();
+  }catch(e){showErr(e)}
+}
+async function disablePush(){try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();
+  if(sub){await sb.from('push_subscriptions').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe()}pushOn=false;toast('Notifications turned off for this phone');render()}catch(e){showErr(e)}}
+function pushCard(){
+  if(pushOn)return `<div class="card"><h3>Phone notifications</h3><p class="mute" style="margin-top:0">On for this phone. ${me.role==='attendee'?'You get class reminders, cancellations and payment receipts.':'You get bookings, cancellations, health updates and a summary of tomorrow\'s classes every evening.'}</p><button class="sec sm" data-push="off">Turn off on this phone</button></div>`;
+  return `<div class="card" style="border-color:var(--cy)"><h3>Turn on phone notifications</h3><p class="mute" style="margin-top:0">${me.role==='attendee'?'Get reminders before your classes, and a message if a class is cancelled.':'Get a message when members book or cancel, and a summary of tomorrow\'s classes every evening.'}${isIOS&&!standalone()?' On iPhone, first add the app to your Home Screen.':''}</p><button data-push="on">Turn on notifications</button></div>`}
+function notesCard(n){const list=(DB.notes||[]).slice(0,n||5);if(!list.length)return'';
+  return `<div class="card"><h3>Latest notifications</h3>${list.map(x=>`<div class="note"><b>${esc(x.title)}</b> <span class="mute">${fmtDT(x.at)}</span><div>${esc(x.text)}</div></div>`).join('')}</div>`}
+const pushNudge=()=>{let dismissed=false;try{dismissed=localStorage.getItem('ja_push_nudge')==='1'}catch(e){}return !pushOn&&!dismissed?pushCard().replace('</button></div>',`</button> <button class="sec sm" data-push="later">Not now</button></div>`):''};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-push]');if(!b)return;const v=b.dataset.push;
+  if(v==='on')enablePush();else if(v==='off')disablePush();else{try{localStorage.setItem('ja_push_nudge','1')}catch(x){}render()}});
 async function alertOwner(sid,text){try{await q(sb.from('alerts').insert({studio_id:sid,body:text}))}catch(e){console.warn(e)}}
 
 // ---------- ui helpers ----------
@@ -319,7 +362,6 @@ async function regView(){
     const {data:res,error}=await sb.auth.signUp({email:em,password:$('#rpw').value,options:{data,emailRedirectTo:location.origin+location.pathname}});
     if(error){b.disabled=false;b.textContent='Create account';return err(friendly(error))}
     if(res&&res.user&&Array.isArray(res.user.identities)&&res.user.identities.length===0){b.disabled=false;b.textContent='Create account';return err('That email address is already registered. Try signing in instead.')}
-    if(regRole==='attendee'&&data.studio_id){try{await sb.from('alerts').insert({studio_id:data.studio_id,body:`New member: ${data.name} ${data.surname}${/^none\.?$/i.test(data.health)?'':' ⚠ health note'}`})}catch(e){}}
     regRole='attendee';
     if(!res.session)loginView(`<b>Account created.</b><br><span class="mute">We've sent a confirmation link to ${esc(em)}. Open it, then sign in here.</span>`);
   };
@@ -378,7 +420,7 @@ function bookView(){
   if(!st){$('#view').innerHTML='<div class="card mute">Your studio could not be loaded.</div>';return}
   ensureCounts(st.id,monday(d));
   const used=pk?usedInPeriod(me,pk,d):0;
-  let html=`<h2>Book a class</h2>`;
+  let html=`<h2>Book a class</h2>`+pushNudge()+notesCard(3);
   if(opts.length>1)html+=`<label for="bs">Studio</label><select id="bs">${opts.map(id=>`<option value="${esc(id)}" ${id===bookStudio?'selected':''}>${esc(studio(id).name)}${id===me.studioId?' (home)':' (linked studio)'}</option>`).join('')}</select>`;
   html+=weekStrip(st);
   html+=pk?`<p class="mute">${esc(pk.name)} · ${used} of ${pk.classes<99?pk.classes:'unlimited'} classes used this ${pk.period}. Cancel at least 2 hours before class.</p>`
@@ -399,11 +441,17 @@ document.addEventListener('click',e=>{if(!me)return;
   const b=e.target.closest('[data-book]');if(b){const h=+b.dataset.book,st=studio(bookStudio),day=selDay;if(bookingCheck(me,st,day,h)!=='ok')return render();
     b.disabled=true;b.textContent='Booking…';
     act(async()=>{await q(sb.rpc('book_class',{p_studio:st.id,p_date:day,p_hour:h}));
-      await alertOwner(st.id,`Booked: ${fullName(me)} · ${fmtD(parseDk(day))} ${slotLbl(h)}${st.id!==me.studioId?' (visitor from '+studio(me.studioId).name+')':''}`)},'Class booked');return}
+      await alertOwner(st.id,`Booked: ${fullName(me)} · ${fmtD(parseDk(day))} ${slotLbl(h)}${st.id!==me.studioId?' (visitor from '+studio(me.studioId).name+')':''}`)}).then(ok=>{if(!ok)return;
+      const wa=waBtn(st.phone,`Hi, this is ${fullName(me)}. I've booked the ${classTxt(day,h)} at ${st.name}. See you there!`,'Let the studio know on WhatsApp');
+      modal(`<h3>Class booked</h3><p>${esc(slotLbl(h))} · ${esc(fmtD(parseDk(day)))} · ${esc(st.name)}</p><p class="mute">Your studio owner has been notified in the app.${wa?' You can also send them a WhatsApp:':''}</p>${wa}<button class="sec" style="width:100%;margin-top:.8rem" data-a="close">Done</button>`)});return}
   const c=e.target.closest('[data-cancel]');if(c){const bk=DB.bookings.find(x=>x.id===c.dataset.cancel);if(!bk)return;const byOwner=me.role!=='attendee';
     if(!byOwner&&startOf(bk.date,bk.hour)-new Date()<2*3600e3){toast('Bookings can only be cancelled up to 2 hours before class.');return}
     ask(byOwner?`Cancel ${fullName(user(bk.userId))}'s booking for ${fmtD(parseDk(bk.date))} ${slotLbl(bk.hour)}?`:`Cancel your booking for ${fmtD(parseDk(bk.date))} ${slotLbl(bk.hour)}?`,()=>
-      act(async()=>{await q(sb.rpc('cancel_booking',{p_id:bk.id}));if(!byOwner)await alertOwner(bk.studioId,`Cancelled: ${fullName(me)} · ${fmtD(parseDk(bk.date))} ${slotLbl(bk.hour)}`)},'Booking cancelled'))}
+      act(async()=>{await q(sb.rpc('cancel_booking',{p_id:bk.id}));if(!byOwner)await alertOwner(bk.studioId,`Cancelled: ${fullName(me)} · ${fmtD(parseDk(bk.date))} ${slotLbl(bk.hour)}`)}).then(ok=>{if(!ok)return;
+        const st=studio(bk.studioId),u=user(bk.userId);
+        const wa=byOwner?waBtn(u&&u.phone,`Hi ${u?u.name:''}, this is ${st.name}. Unfortunately your ${classTxt(bk.date,bk.hour)} has been cancelled. Sorry for the inconvenience — please book another class in the Jump-Aholics app.`,`WhatsApp ${u?u.name:'the member'}`)
+                        :waBtn(st&&st.phone,`Hi, this is ${fullName(me)}. I've cancelled my ${classTxt(bk.date,bk.hour)} at ${st?st.name:''}.`,'Let the studio know on WhatsApp');
+        modal(`<h3>Booking cancelled</h3><p class="mute">${byOwner?`${esc(fullName(u))} gets a notification on their phone if they turned notifications on.${wa?' You can also send them a WhatsApp:':''}`:`Your studio owner has been notified in the app.${wa?' You can also send them a WhatsApp:':''}`}</p>${wa}<button class="sec" style="width:100%;margin-top:.8rem" data-a="close">Done</button>`)}))}
 });
 function mineView(){
   const now=new Date();const list=DB.bookings.filter(b=>b.userId===me.id&&b.status==='booked').sort((a,b)=>startOf(a.date,a.hour)-startOf(b.date,b.hour));
@@ -426,8 +474,8 @@ document.addEventListener('click',e=>{if(!me||me.role!=='attendee')return;
 function healthHist(u){return (u.health||[]).map(h=>`<div class="hist ${h.orig?'orig':''}"><div class="mute">${h.orig?'Original declaration':'Health update'} · ${fmtDT(h.at)} · locked</div>${esc(h.text)}</div>`).join('')||'<div class="mute">No health declaration on record.</div>'}
 function profileView(){
   const u=me,pk=packOf(u),m=u.membership,st=studio(u.studioId);
-  $('#view').innerHTML=`<h2>My profile</h2>
-  <div class="card"><h3>${esc(fullName(u))}</h3><div class="mute">${u.idNumber?'ID '+esc(u.idNumber.slice(0,6))+'*******<br>':''}${esc(u.phone)} · ${esc(u.email)}<br>Home studio: ${esc(st?st.name:'—')}</div></div>
+  $('#view').innerHTML=`<h2>My profile</h2>${pushCard()}
+  <div class="card"><h3>${esc(fullName(u))}</h3><div class="mute">${u.idNumber?'ID '+esc(u.idNumber.slice(0,6))+'*******<br>':''}${esc(u.phone)} · ${esc(u.email)}<br>Home studio: ${esc(st?st.name:'—')}${st&&st.phone?' · '+esc(st.phone):''}</div>${st?waBtn(st.phone,`Hi, this is ${fullName(u)}, a member at ${st.name}. `,'WhatsApp my studio'):''}</div>
   <div class="card"><h3>Membership</h3>${pk?`<p>${esc(pk.name)} · ${R(pk.price)} per ${pk.period}</p><p class="mute">Member since ${fmtDT(m.startedAt)}. This ${pk.period}: ${isPaid(u,new Date())?'<b style="color:var(--ok)">paid</b>':'<b class="warn">payment outstanding</b>'}</p>${payBlock(u)}`
     :`<p class="mute" style="margin-top:0">Choose your membership pack:</p>${st&&st.packs.length?`<select id="mypk">${st.packs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${R(p.price)} per ${p.period}</option>`).join('')}</select><button id="mypkBtn" style="margin-top:.6rem">Choose this pack</button>`:'<p class="mute">Your studio has not set up packs yet.</p>'}`}
   ${m.noticeAt?`<p class="warn">Cancellation notice given ${fmtDT(m.noticeAt)}. Membership ends ${fmtD(new Date(m.endsAt))}.</p>`:pk?`<button class="sec" id="cancelMem">Give 1 month's notice to cancel</button>`:''}</div>
@@ -446,15 +494,13 @@ function profileView(){
 // ---------- owner ----------
 function scheduleView(){
   const st=studio(me.studioId),d=parseDk(selDay),now=new Date();
-  const alerts=DB.alerts.filter(a=>a.studioId===st.id).slice(0,5);
-  let html=`<h2>${esc(st.name)} schedule</h2>`;
-  if(alerts.length)html+=`<div class="card"><h3>Latest notifications</h3>${alerts.map(a=>`<div class="mute">${fmtDT(a.at)} — ${esc(a.text)}</div>`).join('')}</div>`;
+  let html=`<h2>${esc(st.name)} schedule</h2>`+pushNudge()+notesCard(5);
   if(!st.packs.length)html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">Set up your packs</b><p class="mute" style="margin:.3rem 0 0">Add your weekly and monthly packs and prices under Studio settings, so members can choose one and book.</p></div>`;
   html+=weekStrip(st)+`<h3>${fmtD(d)}</h3>`;
   if(st.closedDays.includes(d.getDay()))html+=`<div class="card mute">Closed on ${DAYN[d.getDay()]}s. Change this under Studio settings.</div>`;
   else html+=HOURS.filter(h=>!st.slotsOff.includes(h)).map(h=>{const bk=slotBk(st.id,selDay,h);const started=startOf(selDay,h)<=now;
     return `<div class="card"><div class="row"><span class="t" style="font-weight:700;color:var(--cy)">${slotLbl(h)}</span><span class="sp mute">${bk.length}/${st.spots} booked</span></div><div class="bar"><i style="width:${Math.min(100,bk.length/st.spots*100)}%"></i></div>
-    ${bk.map(b=>{const u=user(b.userId)||{name:'Member',surname:'',phone:'',health:[]};return `<div class="att"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?`<button class="sm sec" data-health="${u.id}" aria-label="Health notes"><span class="warn">⚠</span></button>`:''} ${u.studioId&&u.studioId!==st.id?'<span class="tag">visitor</span>':''} ${u.id&&isPaid(u,d)?'':'<span class="tag" style="color:#ffc04d">unpaid</span>'}<div class="mute">${esc(u.phone)}</div></div>
+    ${bk.map(b=>{const u=user(b.userId)||{name:'Member',surname:'',phone:'',health:[]};return `<div class="att"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?`<button class="sm sec" data-health="${u.id}" aria-label="Health notes"><span class="warn">⚠</span></button>`:''} ${u.studioId&&u.studioId!==st.id?'<span class="tag">visitor</span>':''} ${u.id&&isPaid(u,d)?'':'<span class="tag" style="color:#ffc04d">unpaid</span>'}<div class="mute">${esc(u.phone)}</div>${waBtn(u.phone,`Hi ${u.name}, this is ${st.name} about your ${classTxt(selDay,h)}. `,'WhatsApp')}</div>
       ${started?`<button class="sm ${b.attended===true?'yes':'sec'}" data-att="${b.id}" data-v="1">Present</button><button class="sm ${b.attended===false?'no':'sec'}" data-att="${b.id}" data-v="0">Absent</button>`:`<button class="sm sec" data-cancel="${b.id}">Cancel</button>`}</div>`}).join('')||'<div class="mute" style="margin-top:.4rem">No bookings</div>'}</div>`}).join('');
   $('#view').innerHTML=html;
 }
@@ -473,7 +519,7 @@ document.addEventListener('click',e=>{if(!me)return;
   const sp=e.target.closest('[data-setpack]');if(sp){const u=user(sp.dataset.setpack),sel=document.getElementById('mp_'+u.id);act(async()=>{await q(sb.rpc('set_member_pack',{p_user:u.id,p_pack:sel.value||null}))},'Pack updated')}
 });
 function memberCard(u,canPay){const pk=packOf(u),pay=payOf(u,new Date()),paid=!!pay,open=openMember===u.id,pm=pay?PMS[pay.method||'cash']:'';const st=studio(u.studioId);
-  return `<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?'<span class="warn">⚠</span>':''} ${u.membership.noticeAt?'<span class="tag">notice given</span>':''} ${!paid&&u.payPref?`<span class="tag">will pay ${u.payPref==='eft'?'EFT':'cash'}</span>`:''} ${!pk?'<span class="tag" style="color:#ffc04d">no pack</span>':''}<div class="mute">${esc(pk?pk.name:'—')} · ${pk?R(pk.price):''} · ${esc(u.phone)}</div></div>
+  return `<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?'<span class="warn">⚠</span>':''} ${u.membership.noticeAt?'<span class="tag">notice given</span>':''} ${!paid&&u.payPref?`<span class="tag">will pay ${u.payPref==='eft'?'EFT':'cash'}</span>`:''} ${!pk?'<span class="tag" style="color:#ffc04d">no pack</span>':''}<div class="mute">${esc(pk?pk.name:'—')} · ${pk?R(pk.price):''} · ${esc(u.phone)}</div>${canPay?waBtn(u.phone,`Hi ${u.name}, this is ${st?st.name:'your studio'}. `,'WhatsApp'):''}</div>
   ${pk?(canPay?`<button class="sm ${paid?'yes':''}" data-pay="${u.id}">${paid?'Paid ✓ · '+pm:'Mark paid'}</button>`:`<span class="tag" style="${paid?'color:var(--ok)':'color:#ffc04d'}">${paid?'paid · '+pm:'unpaid'}</span>`):''}<button class="sm sec" data-member="${u.id}">${open?'Hide':'Details'}</button></div>
   ${open?`<div class="mute" style="margin-top:.6rem">${u.idNumber?'ID '+esc(u.idNumber)+' · ':''}${esc(u.email)}<br>Member since ${fmtDT(u.membership.startedAt)}${u.membership.endsAt?' · ends '+fmtD(new Date(u.membership.endsAt)):''}<br>POPIA consent ${fmtDT(u.popiaAt)} · Waiver v${u.waiverV||'—'} accepted ${fmtDT(u.waiverAt)}</div>
   ${canPay&&st?`<div class="row" style="margin-top:.6rem"><div class="sp"><label for="mp_${u.id}">Membership pack</label><select id="mp_${u.id}"><option value="">— none —</option>${st.packs.map(p=>`<option value="${esc(p.id)}" ${pk&&pk.id===p.id?'selected':''}>${esc(p.name)} — ${R(p.price)}</option>`).join('')}</select></div><button class="sm" data-setpack="${u.id}" style="align-self:flex-end">Save</button></div>`:''}
@@ -486,12 +532,13 @@ function membersView(){
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id&&s.status==='active');
   const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
-  $('#view').innerHTML=`<h2>Studio settings</h2>
+  $('#view').innerHTML=`<h2>Studio settings</h2>${pushCard()}
   <div class="card"><h3>Studio details</h3><label for="sdn">Studio name</label><input id="sdn" value="${esc(st.name)}"><label for="sdt">Town or suburb</label><input id="sdt" value="${esc(st.town)}">
   <label for="sda">Physical address</label><textarea id="sda" rows="2">${esc(st.address)}</textarea><label for="sdp">Studio contact number</label><input id="sdp" type="tel" value="${esc(st.phone)}">
   <button id="saveDet" style="margin-top:.6rem">Save details</button></div>
   <div class="card"><h3>Classes</h3><label for="sps">Spots per class</label><input id="sps" type="number" min="1" max="40" value="${st.spots}">
   <label>Open days</label><div class="row">${[1,2,3,4,5,6,0].map(d=>`<label class="chk" style="margin:.2rem .6rem .2rem 0"><input type="checkbox" data-od="${d}" ${st.closedDays.includes(d)?'':'checked'}>${DAYN[d]}</label>`).join('')}</div>
+  <p class="mute" style="margin:.4rem 0 0">Removing a time or closing a day cancels members' future bookings in those classes. They are notified, and you can WhatsApp them.</p>
   <label>Hourly slots (05:00 – 19:00)</label><div class="row">${HOURS.map(h=>`<label class="chk" style="margin:.2rem .6rem .2rem 0"><input type="checkbox" data-hr="${h}" ${st.slotsOff.includes(h)?'':'checked'}>${pad(h)}:00</label>`).join('')}</div>
   <button id="saveCls" style="margin-top:.6rem">Save class settings</button></div>
   <div class="card"><h3>Packs and pricing</h3>${st.packs.map(p=>`<div class="att"><div class="sp"><b>${esc(p.name)}</b><div class="mute">${p.classes>=99?'Unlimited':p.classes+' classes'} per ${p.period} · ${R(p.price)}</div></div><button class="sm sec" data-delpack="${p.id}">Remove</button></div>`).join('')||'<p class="mute">No packs yet.</p>'}
@@ -503,7 +550,13 @@ function settingsView(){
     return `<div class="att"><span class="sp">${esc(o.name)} <span class="mute">${esc(o.town)}</span></span>${b}</div>`}).join('')||'<p class="mute">No other studios yet.</p>'}</div>`;
   $('#saveDet').onclick=()=>{const n=$('#sdn').value.trim();if(!n)return toast('Studio name is required');
     act(async()=>{await q(sb.from('studios').update({name:n,town:$('#sdt').value.trim(),address:$('#sda').value.trim(),contact_phone:$('#sdp').value.trim()}).eq('id',st.id))},'Studio details saved')};
-  $('#saveCls').onclick=()=>act(async()=>{await q(sb.from('studios').update({spots:Math.max(1,Math.min(40,+$('#sps').value||10)),closed_days:$$('[data-od]').filter(c=>!c.checked).map(c=>+c.dataset.od),slots_off:$$('[data-hr]').filter(c=>!c.checked).map(c=>+c.dataset.hr)}).eq('id',st.id))},'Class settings saved');
+  $('#saveCls').onclick=async()=>{const t0=new Date(Date.now()-5000).toISOString();
+    const ok=await act(async()=>{await q(sb.from('studios').update({spots:Math.max(1,Math.min(40,+$('#sps').value||10)),closed_days:$$('[data-od]').filter(c=>!c.checked).map(c=>+c.dataset.od),slots_off:$$('[data-hr]').filter(c=>!c.checked).map(c=>+c.dataset.hr)}).eq('id',st.id))},'Class settings saved');
+    if(!ok)return;
+    try{const gone=await q(sb.from('bookings').select('id,user_id,class_date,hour').eq('studio_id',st.id).eq('status','cancelled').eq('cancelled_by',me.id).gte('cancelled_at',t0).order('class_date'));
+      if(gone.length)modal(`<h3>${gone.length} booking${gone.length>1?'s':''} cancelled</h3><p class="mute">These members were booked into classes you removed. Their bookings were cancelled and they get a notification on their phone. You can also WhatsApp them:</p>
+      ${gone.map(b=>{const u=user(b.user_id);return `<div class="att"><div class="sp"><b>${esc(fullName(u))}</b><div class="mute">${esc(classTxt(b.class_date,b.hour))}</div></div>${waBtn(u&&u.phone,`Hi ${u?u.name:''}, this is ${st.name}. We've changed our class times, so your ${classTxt(b.class_date,b.hour)} has been cancelled. Sorry for the inconvenience — please book another time in the Jump-Aholics app.`,'WhatsApp')}</div>`}).join('')}
+      <button class="sec" style="width:100%;margin-top:.8rem" data-a="close">Done</button>`)}catch(e){showErr(e)}};
   $('#addPack').onclick=()=>{const n=$('#pn').value.trim();if(!n)return toast('Give the pack a name');
     act(async()=>{await q(sb.from('packs').insert({studio_id:st.id,name:n,period:$('#pp').value,classes:Math.max(1,+$('#pc').value||1),price:Math.max(0,+$('#pr').value||0)}))},'Pack added')};
 }
@@ -532,7 +585,7 @@ function dashView(){
   const act_=activeStudios();if(dashStudio!=='all'&&!studio(dashStudio))dashStudio='all';
   const ws=monday(addDays(new Date(),dashWeek*7)),list=dashStudio==='all'?act_:[studio(dashStudio)];
   const reps=list.map(s=>({s,r:report(s,ws)}));const T=k=>reps.reduce((a,x)=>a+x.r[k],0);
-  let html=`<h2>Franchise dashboard</h2>`;
+  let html=`<h2>Franchise dashboard</h2>`+pushNudge()+notesCard(5);
   const fresh=act_.filter(s=>s.createdAt&&new Date(s.createdAt)>addDays(new Date(),-7));
   if(fresh.length)html+=`<div class="card" style="border-color:var(--cy)"><b style="color:var(--cy)">${fresh.length} new studio${fresh.length>1?'s':''} registered this week:</b> ${fresh.map(s=>`<a href="#" data-pick="${s.id}" style="color:var(--ink)">${esc(s.name)}</a>`).join(', ')}</div>`;
   html+=`<div class="row"><div class="sp"><label for="ds">Studio</label><select id="ds"><option value="all">All studios (${act_.length})</option>${act_.map(s=>`<option value="${esc(s.id)}" ${s.id===dashStudio?'selected':''}>${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select></div></div>
@@ -564,7 +617,7 @@ document.addEventListener('click',e=>{const p=e.target.closest('[data-pick]');if
 function studioCard(s){const o=user(s.ownerId);const n=DB.users.filter(u=>u.role==='attendee'&&u.studioId===s.id).length;
   return `<div class="card"><div class="row"><div class="sp"><b>${esc(s.name)}</b> <span class="mute">${esc(s.town)}</span>${s.createdAt&&new Date(s.createdAt)>addDays(new Date(),-7)?' <span class="tag" style="color:var(--cy)">new</span>':''}
   <div class="mute">${esc(s.address)}${s.phone?' · '+esc(s.phone):''}<br>Owner: ${esc(fullName(o))}${o?' · '+esc(o.phone)+' · '+esc(o.email)+(o.idNumber?' · ID '+esc(o.idNumber):''):''}<br>${s.spots} spots per class · closed ${s.closedDays.length?s.closedDays.map(d=>DAYN[d]).join(', '):'never'} · ${n} members · ${s.packs.length} packs<br>Registered ${fmtDT(s.createdAt)}</div></div>
-  ${s.status==='active'?`<button class="sm sec" data-pick="${s.id}">View</button>`:''}</div></div>`}
+  ${s.status==='active'?`<button class="sm sec" data-pick="${s.id}">View</button>`:''}</div>${o&&o.id!==me.id?waBtn(o.phone,`Hi ${o.name}, this is ${fullName(me)} from SA Jump-Aholics. `,'WhatsApp '+o.name):''}</div>`}
 function studiosView(){
   const list=activeStudios().slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
   $('#view').innerHTML=`<h2>Studios (${list.length})</h2><p class="mute" style="margin-top:0">Studio owners appear here automatically when they register, newest first.</p>
@@ -580,7 +633,7 @@ async function onAuth(ev,s){
       const {error}=await sb.auth.updateUser({password:a});if(error)return $('#nperr').textContent=friendly(error);closeModal();toast('Password changed')};}
   const was=session&&session.user.id;session=s;
   if(!s){me=null;DB={studios:[],users:[],bookings:[],payments:[],links:[],alerts:[],counts:{},countWeeks:{}};tab=null;return loginView()}
-  if(was!==s.user.id||ev==='SIGNED_IN'||ev==='INITIAL_SESSION'){render();await refresh(true)}
+  if(was!==s.user.id||ev==='SIGNED_IN'||ev==='INITIAL_SESSION'){render();await checkPush();await refresh(true)}
 }
 // refresh only while the app is on screen: every 30 s, or every 5 min for the franchise dashboard
 setInterval(()=>{const f=document.activeElement;if(!session||!me||document.hidden||$('#modal').style.display==='flex'||(f&&/INPUT|TEXTAREA|SELECT/.test(f.tagName)))return;

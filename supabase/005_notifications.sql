@@ -1,0 +1,16 @@
+-- Applied to project ivmsvsycqphamlpnrecq on 2026-12-18
+-- (migrations "phone_notifications", "schedule_reminders", "people_links_allow_account_removal").
+-- Summary (see the Supabase migration history for the exact SQL):
+--  * public.notifications: one row per message to one person; members/owners/franchise read their own.
+--  * public.push_subscriptions: the phones each person allowed notifications on (saved via save_push_subscription()).
+--  * private.settings: notify_secret (database -> notify function) and the VAPID key pair (created by the function).
+--  * Trigger on notifications -> pg_net POST to the Edge Function "notify" (supabase/functions/notify), which sends web push.
+--  * Who gets what:
+--      studio owner  <- every studio alert: new member, health note on joining, bookings, member cancellations,
+--                       payment choices, notices, health updates, link requests; 19:00 summary of tomorrow
+--      member        <- class cancelled by the studio (incl. removed class times), payment receipt,
+--                       19:00 list of tomorrow's classes, reminder ~3 hours before class (sent 06:00-16:00 only)
+--      franchise     <- new studio registered
+--  * Changing class times / closing a day cancels future bookings in removed classes (members are notified).
+--  * pg_cron: 'class-reminders' every 15 min; 'tomorrow-summaries' at 17:00 UTC (19:00 SAST).
+--  * bookings.cancelled_by and payments.recorded_by now ON DELETE SET NULL so accounts can be removed.
