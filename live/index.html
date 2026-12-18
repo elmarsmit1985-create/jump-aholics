@@ -82,6 +82,7 @@ nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 .pw{position:relative}.pw input{padding-right:3rem}
 .pw .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-height:40px;width:40px;padding:0;background:transparent;color:var(--mute);border-radius:8px;display:flex;align-items:center;justify-content:center}
 .pw .eye:hover,.pw .eye[aria-pressed="true"]{color:var(--ink)}
+.remember{margin:.8rem 0 0;font-size:.9rem}.remember input{width:20px;height:20px}
 .steps{padding-left:1.2rem;margin:.4rem 0 .8rem}.steps li{margin:.35rem 0}
 .note{padding:.35rem 0;border-top:1px solid var(--line)}.note:first-of-type{border-top:0}
 </style>
@@ -101,7 +102,13 @@ const LOGO='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBAUEBAYFB
 // ---------- Supabase ----------
 const SB_URL='https://ivmsvsycqphamlpnrecq.supabase.co';
 const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml2bXN2c3ljcXBoYW1scG5yZWNxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1NzQ3ODQsImV4cCI6MjExMzE1MDc4NH0.Srpa3zOCydfU14FghQIRh5XEPDuToLwgxu5NW1-eYkA';
-const sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+// "Remember me": ticked keeps the sign-in on this device; unticked forgets it when the app or browser is closed
+const remembered=()=>{try{return localStorage.getItem('ja_remember')!=='0'}catch(e){return true}};
+const authStore={
+  getItem:k=>{try{return (remembered()?localStorage:sessionStorage).getItem(k)}catch(e){return null}},
+  setItem:(k,v)=>{try{(remembered()?localStorage:sessionStorage).setItem(k,v)}catch(e){}},
+  removeItem:k=>{try{localStorage.removeItem(k);sessionStorage.removeItem(k)}catch(e){}}};
+const sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{storage:authStore,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 
 const HOURS=[5,6,7,8,9,10,11,12,13,14,15,16,17,18];
 const DAYN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -301,12 +308,14 @@ function loginView(msg){
   $('#view').innerHTML=`<div class="login"><img class="logo" src="${LOGO}" alt="SA Jump-Aholics logo">
   <h1 style="text-align:center;color:var(--or)">Jump-Aholics</h1><p class="mute" style="text-align:center">Rebounding fitness studios</p>
   ${msg?`<div class="card" style="border-color:var(--cy)">${msg}</div>`:''}${installCard()}
-  <form id="lf" class="card"><label for="lu">Email address</label><input id="lu" type="email" autocomplete="email" required>
+  <form id="lf" class="card"><label for="lu">Email address</label><input id="lu" type="email" autocomplete="email" required value="${esc((()=>{try{return remembered()?localStorage.getItem('ja_email')||'':''}catch(e){return ''}})())}">
   <label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>
+  <label class="chk remember"><input type="checkbox" id="lrem" ${remembered()?'checked':''}><span>Remember me on this device</span></label>
   <div class="err" id="lerr"></div><button id="lbtn" style="width:100%;margin-top:1rem">Sign in</button>
   <p style="text-align:center;margin:.8rem 0 0"><a href="#" id="forgot" style="color:var(--cy)">Forgot password?</a></p></form>
   <div class="card" style="text-align:center"><p class="mute" style="margin-top:0">New attendee or studio owner?</p><button class="sec" id="toReg" style="width:100%">Create account</button></div></div>`;
   $('#lf').onsubmit=async e=>{e.preventDefault();const b=$('#lbtn');b.disabled=true;b.textContent='Signing in…';
+    const rem=$('#lrem').checked;try{localStorage.setItem('ja_remember',rem?'1':'0');if(rem)localStorage.setItem('ja_email',$('#lu').value.trim().toLowerCase());else localStorage.removeItem('ja_email')}catch(x){}
     const {error}=await sb.auth.signInWithPassword({email:$('#lu').value.trim().toLowerCase(),password:$('#lp').value});
     if(error){$('#lerr').textContent=friendly(error);b.disabled=false;b.textContent='Sign in'}};
   $('#toReg').onclick=()=>regView();
