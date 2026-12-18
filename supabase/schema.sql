@@ -243,12 +243,16 @@ create policy bookings_self on public.bookings for select using (user_id = auth.
 create policy bookings_owner on public.bookings for select using (public.owns_studio(studio_id));
 create policy bookings_franchise on public.bookings for select using (public.my_role() = 'franchise');
 create policy bookings_owner_attendance on public.bookings for update using (public.owns_studio(studio_id)) with check (public.owns_studio(studio_id));
--- the app needs open-spot counts for any studio a member can book; expose counts only:
-create or replace view public.slot_counts with (security_invoker = false) as
-  select studio_id, class_date, hour, count(*)::int as booked
-  from public.bookings where status = 'booked' and class_date >= current_date - 7
-  group by studio_id, class_date, hour;
-grant select on public.slot_counts to authenticated;
+-- the app needs open-spot counts for any studio a member can book; signed-in users get counts only:
+create or replace function public.slot_counts(p_studio uuid, p_from date, p_to date)
+returns table(class_date date, hour int, booked int)
+language sql stable security definer set search_path = public as $$
+  select b.class_date, b.hour, count(*)::int
+  from public.bookings b
+  where b.studio_id = p_studio and b.status = 'booked' and b.class_date between p_from and p_to
+    and auth.uid() is not null
+  group by b.class_date, b.hour
+$$;
 
 -- payments: owners record cash/EFT/card machine; card (PayFast) rows are written by a server function
 create policy payments_self on public.payments for select using (user_id = auth.uid());
@@ -281,6 +285,17 @@ create policy links_remove on public.studio_links for delete using (public.owns_
 create policy alerts_owner_read on public.alerts for select using (public.owns_studio(studio_id));
 create policy alerts_franchise on public.alerts for select using (public.my_role() = 'franchise');
 create policy alerts_add on public.alerts for insert with check (auth.uid() is not null);
+
+-- ---------- function and table permissions ----------
+revoke execute on function public.slot_counts(uuid,date,date), public.book_class(uuid,date,int),
+  public.cancel_booking(uuid), public.my_role(), public.my_studio(), public.owns_studio(uuid),
+  public.guard_profile(), public.handle_new_user() from public, anon;
+revoke execute on function public.guard_profile(), public.handle_new_user() from authenticated;
+grant execute on function public.slot_counts(uuid,date,date), public.book_class(uuid,date,int),
+  public.cancel_booking(uuid), public.my_role(), public.my_studio(), public.owns_studio(uuid) to authenticated;
+revoke all on public.profiles, public.studio_payfast, public.bookings, public.payments,
+  public.health_updates, public.studio_links, public.alerts from anon;
+grant select on public.studios, public.packs to anon;   -- needed on the sign-up form
 
 -- live open-slot updates
 alter publication supabase_realtime add table public.bookings;
