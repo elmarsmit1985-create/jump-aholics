@@ -147,35 +147,62 @@ const linkedStudios=sid=>DB.links.filter(l=>l.status==='linked'&&(l.a===sid||l.b
 
 // ---------- data ----------
 async function q(p){const {data,error}=await p;if(error)throw error;return data}
-async function loadAll(){
-  const since=dk(addDays(new Date(),-120));
-  const [st,pk,pr,hu,bk,pay,ln,al]=await Promise.all([
+// Data is loaded in two parts so the app downloads as little as possible:
+//  - "full": studios, packs, people, health notes, links. At sign-in, after changes, and every 15 minutes.
+//  - "light": bookings, payments and notifications for the week(s) on screen. Every 30 s (5 min for the franchise).
+let lastFull=0,lastLight=0;
+const mapStudios=(st,pk)=>st.map(s=>({id:s.id,name:s.name,town:s.town||'',ownerId:s.owner_id,spots:s.spots,closedDays:s.closed_days||[],slotsOff:s.slots_off||[],
+    payfast:s.payfast_merchant_id?{merchantId:s.payfast_merchant_id}:null,status:s.status,address:s.address||'',phone:s.contact_phone||'',createdAt:s.created_at,
+    packs:pk.filter(p=>p.studio_id===s.id).map(p=>({id:p.id,name:p.name,period:p.period,classes:p.classes,price:+p.price}))}));
+async function loadFull(){
+  const [st,pk,pr,hu,ln]=await Promise.all([
     q(sb.from('studios').select('*').order('name')),
     q(sb.from('packs').select('*').eq('active',true).order('price')),
     q(sb.from('profiles').select('*')),
     q(sb.from('health_updates').select('*').order('created_at')),
-    q(sb.from('bookings').select('*').gte('class_date',since)),
-    q(sb.from('payments').select('*')),
-    q(sb.from('studio_links').select('*')),
-    q(sb.from('alerts').select('*').order('created_at',{ascending:false}).limit(50))]);
-  DB.studios=st.map(s=>({id:s.id,name:s.name,town:s.town||'',ownerId:s.owner_id,spots:s.spots,closedDays:s.closed_days||[],slotsOff:s.slots_off||[],
-    payfast:s.payfast_merchant_id?{merchantId:s.payfast_merchant_id}:null,status:s.status,address:s.address||'',phone:s.contact_phone||'',createdAt:s.created_at,
-    packs:pk.filter(p=>p.studio_id===s.id).map(p=>({id:p.id,name:p.name,period:p.period,classes:p.classes,price:+p.price}))}));
+    q(sb.from('studio_links').select('*'))]);
+  DB.studios=mapStudios(st,pk);
   DB.users=pr.map(p=>({id:p.id,role:p.role,studioId:p.studio_id,name:p.name,surname:p.surname,idNumber:p.id_number||'',phone:p.phone||'',email:p.email,username:p.username,
     popiaAt:p.popia_at,waiverV:p.waiver_version,waiverAt:p.waiver_at,membership:{packId:p.pack_id,startedAt:p.member_since,noticeAt:p.notice_at,endsAt:p.ends_at},
     payPref:p.pay_pref,debitOrder:p.debit_order,health:hu.filter(h=>h.user_id===p.id).map(h=>({at:h.created_at,text:h.body,orig:h.is_original}))}));
+  DB.links=ln;
+  me=session?user(session.user.id)||null:null;lastFull=Date.now();
+}
+// weeks on screen: the owner's schedule week, and for the franchise also the dashboard week
+function weekRanges(){
+  const out=[];const vw=monday(addDays(new Date(),weekOff*7));
+  if(me&&me.studioId)out.push({from:vw,studio:me.role==='franchise'?me.studioId:null});
+  if(me&&me.role==='franchise')out.push({from:monday(addDays(new Date(),dashWeek*7)),studio:null});
+  return out;
+}
+async function loadLight(){
+  if(!me)return;
+  let bq=sb.from('bookings').select('*'),pq=sb.from('payments').select('*');
+  if(me.role==='attendee')bq=bq.gte('class_date',dk(addDays(new Date(),-120)));
+  else{
+    const rs=weekRanges();
+    bq=bq.or(rs.map(r=>`and(${r.studio?`studio_id.eq.${r.studio},`:''}class_date.gte.${dk(r.from)},class_date.lte.${dk(addDays(r.from,6))})`).join(','));
+    const keys=new Set();const add=d=>{keys.add('W'+dk(monday(d)));keys.add('M'+dk(d).slice(0,7))};
+    add(new Date());rs.forEach(r=>{add(r.from);add(addDays(r.from,6))});
+    let f=`period_key.in.(${[...keys].join(',')})`;
+    if(me.role==='franchise'){const dw=monday(addDays(new Date(),dashWeek*7));f+=`,and(paid_at.gte.${dk(dw)},paid_at.lt.${dk(addDays(dw,7))})`}
+    pq=pq.or(f);
+  }
+  const [bk,pay,al]=await Promise.all([q(bq),q(pq),
+    me.role==='attendee'?Promise.resolve([]):q(sb.from('alerts').select('*').order('created_at',{ascending:false}).limit(30))]);
   DB.bookings=bk.map(b=>({id:b.id,userId:b.user_id,studioId:b.studio_id,date:b.class_date,hour:b.hour,status:b.status,attended:b.attended,at:b.created_at}));
   DB.payments=pay.map(p=>({id:p.id,userId:p.user_id,key:p.period_key,amount:+p.amount,at:p.paid_at,method:p.method,ref:p.ref,by:p.recorded_by}));
-  DB.links=ln;DB.alerts=al.map(a=>({id:a.id,studioId:a.studio_id,text:a.body,at:a.created_at}));
-  DB.counts={};DB.countWeeks={};
-  me=session?user(session.user.id)||null:null;
+  DB.alerts=al.map(a=>({id:a.id,studioId:a.studio_id,text:a.body,at:a.created_at}));
+  DB.counts={};DB.countWeeks={};lastLight=Date.now();
 }
+async function loadAll(full=true){if(full||!lastFull||Date.now()-lastFull>15*60e3)await loadFull();await loadLight()}
 async function ensureCounts(sid,ws){
   const k=sid+'|'+dk(ws);if(DB.countWeeks[k])return;DB.countWeeks[k]=1;
   try{const rows=await q(sb.rpc('slot_counts',{p_studio:sid,p_from:dk(ws),p_to:dk(addDays(ws,6))}));
     rows.forEach(r=>DB.counts[`${sid}|${r.class_date}|${r.hour}`]=r.booked);render()}catch(e){DB.countWeeks[k]=0;showErr(e)}
 }
-async function refresh(){if(!session)return;try{await loadAll()}catch(e){showErr(e)}render()}
+async function refresh(full){if(!session)return;try{await loadAll(!!full)}catch(e){showErr(e)}render()}
+const reloadWeek=()=>{if(me&&me.role!=='attendee')refresh(false)};
 function friendly(e){const m=(e&&(e.message||e.error_description))||String(e);
   if(/Invalid login/i.test(m))return 'Incorrect email or password.';
   if(/Email not confirmed/i.test(m))return 'Please confirm your email address first — check your inbox for the link.';
@@ -185,7 +212,7 @@ function friendly(e){const m=(e&&(e.message||e.error_description))||String(e);
   if(/Failed to fetch|NetworkError/i.test(m))return 'No internet connection. Please try again.';
   return m.replace(/^.*?ERROR:\s*/,'')}
 function showErr(e){console.error(e);toast(friendly(e))}
-async function act(fn,ok){if(loading)return;loading=true;try{await fn();await loadAll();if(ok)toast(ok)}catch(e){showErr(e)}finally{loading=false}render()}
+async function act(fn,ok){if(loading)return;loading=true;try{await fn();await loadAll(true);if(ok)toast(ok)}catch(e){showErr(e)}finally{loading=false}render()}
 async function alertOwner(sid,text){try{await q(sb.from('alerts').insert({studio_id:sid,body:text}))}catch(e){console.warn(e)}}
 
 // ---------- ui helpers ----------
@@ -319,8 +346,8 @@ function render(){
 function pendingView(st){$('#tabs').hidden=true;
   $('#view').innerHTML=`<h2>${st&&st.status==='rejected'?'Studio not approved':'Waiting for approval'}</h2><div class="card">${st?`<b>${esc(st.name)}</b> <span class="mute">${esc(st.town)}</span><div class="mute">${esc(st.address)}<br>${esc(st.phone)} · ${st.spots} spots per class</div>`:''}
   <p>${st&&st.status==='rejected'?'The franchise did not approve this studio. Please contact SA Jump-Aholics head office.':'Thanks for registering your studio. The franchise has been notified and will approve it shortly. Once approved, you can set up classes, packs and prices, and members can join your studio.'}</p>
-  <button class="sec" id="chk">Check again</button></div>`;$('#chk').onclick=refresh}
-function waitView(){$('#tabs').hidden=true;$('#view').innerHTML=`<h2>Account waiting for activation</h2><div class="card"><p>Your account has been created. The app administrator still needs to activate it.</p><button class="sec" id="chk">Check again</button></div>`;$('#chk').onclick=refresh}
+  <button class="sec" id="chk">Check again</button></div>`;$('#chk').onclick=()=>refresh(true)}
+function waitView(){$('#tabs').hidden=true;$('#view').innerHTML=`<h2>Account waiting for activation</h2><div class="card"><p>Your account has been created. The app administrator still needs to activate it.</p><button class="sec" id="chk">Check again</button></div>`;$('#chk').onclick=()=>refresh(true)}
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;openMember=null;render();scrollTo(0,0)}});
 $('#logoutBtn').onclick=async()=>{await sb.auth.signOut()};
 
@@ -330,7 +357,7 @@ function weekStrip(st){
   <div class="days">${[0,1,2,3,4,5,6].map(i=>{const d=addDays(m,i),k=dk(d);const closed=st&&st.closedDays.includes(d.getDay());
     return `<button class="day ${k===selDay?'on':''} ${k===today?'today':''} ${closed?'closed':''}" data-day="${k}"><small>${DAYN[d.getDay()]}</small><b>${d.getDate()}</b>${closed?'<small>closed</small>':''}</button>`}).join('')}</div>`;
 }
-document.addEventListener('click',e=>{const w=e.target.closest('[data-wk]');if(w){weekOff+=+w.dataset.wk;selDay=dk(addDays(monday(addDays(new Date(),weekOff*7)),weekOff===0?((new Date().getDay()+6)%7):0));render();return}
+document.addEventListener('click',e=>{const w=e.target.closest('[data-wk]');if(w){weekOff+=+w.dataset.wk;selDay=dk(addDays(monday(addDays(new Date(),weekOff*7)),weekOff===0?((new Date().getDay()+6)%7):0));render();reloadWeek();return}
   const d=e.target.closest('[data-day]');if(d){selDay=d.dataset.day;render()}});
 
 // ---------- attendee ----------
@@ -527,7 +554,7 @@ function dashView(){
   if(act_.length)html+=`<button class="sec" id="csv" style="width:100%;margin-top:.6rem">Copy weekly report (CSV)</button>`;
   $('#view').innerHTML=html;
   $('#ds').onchange=()=>{dashStudio=$('#ds').value;openMember=null;render()};
-  $('#dwp').onclick=()=>{dashWeek--;render()};$('#dwn').onclick=()=>{dashWeek++;render()};
+  $('#dwp').onclick=()=>{dashWeek--;render();reloadWeek()};$('#dwn').onclick=()=>{dashWeek++;render();reloadWeek()};
   const cb=$('#csv');if(cb)cb.onclick=()=>{const rows=[['Week','Studio','Booked','Attended','No-show','Not marked','Paid','Unpaid','Classes held','Empty slots','Fill %','Card R','EFT R','Cash R','Takings R'],...reps.map(({s,r})=>[dk(ws),s.name,r.booked,r.attended,r.noshow,r.unmarked,r.paid,r.unpaid,r.held,r.empty,r.fill,r.card,r.eft,r.cash,r.takings])];
     const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
     navigator.clipboard.writeText(csv).then(()=>toast('Report copied — paste into Excel'),()=>modal(`<h3>Weekly report</h3><textarea rows="8">${esc(csv)}</textarea><button style="width:100%;margin-top:1rem" data-a="close">Close</button>`))};
@@ -553,10 +580,12 @@ async function onAuth(ev,s){
       const {error}=await sb.auth.updateUser({password:a});if(error)return $('#nperr').textContent=friendly(error);closeModal();toast('Password changed')};}
   const was=session&&session.user.id;session=s;
   if(!s){me=null;DB={studios:[],users:[],bookings:[],payments:[],links:[],alerts:[],counts:{},countWeeks:{}};tab=null;return loginView()}
-  if(was!==s.user.id||ev==='SIGNED_IN'||ev==='INITIAL_SESSION'){render();await refresh()}
+  if(was!==s.user.id||ev==='SIGNED_IN'||ev==='INITIAL_SESSION'){render();await refresh(true)}
 }
-setInterval(()=>{const f=document.activeElement;if(session&&!document.hidden&&$('#modal').style.display!=='flex'&&!(f&&/INPUT|TEXTAREA|SELECT/.test(f.tagName)))refresh()},30000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&session)refresh()});
+// refresh only while the app is on screen: every 30 s, or every 5 min for the franchise dashboard
+setInterval(()=>{const f=document.activeElement;if(!session||!me||document.hidden||$('#modal').style.display==='flex'||(f&&/INPUT|TEXTAREA|SELECT/.test(f.tagName)))return;
+  if(Date.now()-lastLight>=(me.role==='franchise'?5*60e3:30e3)-1000)refresh(false)},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&session&&me&&Date.now()-lastLight>60e3)refresh(false)});
 
 }
 </script>
