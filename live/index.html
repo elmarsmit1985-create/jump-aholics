@@ -82,6 +82,12 @@ nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 .pw{position:relative}.pw input{padding-right:3rem}
 .pw .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-height:40px;width:40px;padding:0;background:transparent;color:var(--mute);border-radius:8px;display:flex;align-items:center;justify-content:center}
 .pw .eye:hover,.pw .eye[aria-pressed="true"]{color:var(--ink)}
+.tickgrid{display:grid;gap:.15rem .5rem;margin:.2rem 0}
+.tickgrid.days{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tickgrid.hours{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tickgrid .tick{margin:.3rem 0;align-items:center}
+.packrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;align-items:end}
+.packrow input,.packrow select{height:48px}
 .remember{margin:.8rem 0 0;font-size:.9rem}.remember input{width:20px;height:20px}
 .steps{padding-left:1.2rem;margin:.4rem 0 .8rem}.steps li{margin:.35rem 0}
 .note{padding:.35rem 0;border-top:1px solid var(--line)}.note:first-of-type{border-top:0}
@@ -393,7 +399,7 @@ async function regView(){
   <label for="osa">Physical address</label><textarea id="osa" rows="2" placeholder="Street address of the studio"></textarea>
   <label for="osp">Studio contact number</label><input id="osp" type="tel" placeholder="Number members can call">
   <label for="osc">Spots per class (number of rebounders)</label><input id="osc" type="number" min="1" max="150" value="10">
-  <label>Open days</label><div class="row">${[1,2,3,4,5,6,0].map(d=>`<label class="chk" style="margin:.2rem .6rem .2rem 0"><input type="checkbox" data-rod="${d}" ${d===0?'':'checked'}>${DAYN[d]}</label>`).join('')}</div>
+  <label>Open days</label><div class="tickgrid days">${[1,2,3,4,5,6,0].map(d=>`<label class="chk tick"><input type="checkbox" data-rod="${d}" ${d===0?'':'checked'}>${DAYN[d]}</label>`).join('')}</div>
   <p class="mute">After registering, set your class times, packs and prices under Studio settings.</p>
   <label class="chk"><input type="checkbox" id="rpop"><span>I consent to SA Jump-Aholics processing my personal information and my studio's details under POPIA.</span></label>
   <label class="chk"><input type="checkbox" id="rown"><span>${esc(OWNER_CLAUSE)}</span></label>`:''}
@@ -608,13 +614,14 @@ function settingsView(){
   <label for="sda">Physical address</label><textarea id="sda" rows="2">${esc(st.address)}</textarea><label for="sdp">Studio contact number</label><input id="sdp" type="tel" value="${esc(st.phone)}">
   <button id="saveDet" style="margin-top:.6rem">Save details</button></div>
   <div class="card"><h3>Classes</h3><label for="sps">Spots per class</label><input id="sps" type="number" min="1" max="150" value="${st.spots}">
-  <label>Open days</label><div class="row">${[1,2,3,4,5,6,0].map(d=>`<label class="chk" style="margin:.2rem .6rem .2rem 0"><input type="checkbox" data-od="${d}" ${st.closedDays.includes(d)?'':'checked'}>${DAYN[d]}</label>`).join('')}</div>
+  <label>Open days</label><div class="tickgrid days">${[1,2,3,4,5,6,0].map(d=>`<label class="chk tick"><input type="checkbox" data-od="${d}" ${st.closedDays.includes(d)?'':'checked'}>${DAYN[d]}</label>`).join('')}</div>
   <p class="mute" style="margin:.4rem 0 0">Removing a time or closing a day cancels members' future bookings in those classes. They are notified, and you can WhatsApp them.</p>
-  <label>Hourly slots (05:00 – 19:00)</label><div class="row">${HOURS.map(h=>`<label class="chk" style="margin:.2rem .6rem .2rem 0"><input type="checkbox" data-hr="${h}" ${st.slotsOff.includes(h)?'':'checked'}>${pad(h)}:00</label>`).join('')}</div>
+  <label>Hourly slots (05:00 – 19:00)</label><div class="tickgrid hours">${HOURS.map(h=>`<label class="chk tick"><input type="checkbox" data-hr="${h}" ${st.slotsOff.includes(h)?'':'checked'}>${pad(h)}:00</label>`).join('')}</div>
   <button id="saveCls" style="margin-top:.6rem">Save class settings</button></div>
   <div class="card"><h3>Packs and pricing</h3>${st.packs.map(p=>`<div class="att"><div class="sp"><b>${esc(p.name)}</b><div class="mute">${p.classes>=99?'Unlimited':p.classes+' classes'} per ${p.period} · ${R(p.price)}</div></div><button class="sm sec" data-delpack="${p.id}">Remove</button></div>`).join('')||'<p class="mute">No packs yet.</p>'}
   <div class="row" style="margin-top:.6rem"><div class="sp"><label for="pn">Pack name</label><input id="pn" placeholder="Weekly 2 classes"></div></div>
-  <div class="row"><div class="sp"><label for="pp">Period</label><select id="pp"><option value="week">Weekly</option><option value="month">Monthly</option></select></div><div class="sp"><label for="pc">Classes (99 = unlimited)</label><input id="pc" type="number" min="1" value="4"></div><div class="sp"><label for="pr">Price (R)</label><input id="pr" type="number" min="0" value="300"></div></div>
+  <div class="packrow"><div><label for="pp">Period</label><select id="pp"><option value="week">Weekly</option><option value="month">Monthly</option></select></div><div><label for="pc">Classes</label><input id="pc" type="number" min="1" value="4"></div><div><label for="pr">Price (R)</label><input id="pr" type="number" min="0" value="300"></div></div>
+  <p class="mute" style="margin:.35rem 0 0">Classes: number per week or month. Use 99 for unlimited.</p>
   <button id="addPack" style="margin-top:.6rem">Add pack</button></div>
   <div class="card"><h3>Linked studios</h3><p class="mute" style="margin-top:0">Members of linked studios can book your classes, and yours theirs. Both owners must agree.</p>
   ${others.map(o=>{const l=link(o);let b;if(!l)b=`<button class="sm" data-linkreq="${o.id}">Request link</button>`;else if(l.status==='linked')b=`<span class="tag" style="color:var(--ok)">linked</span> <button class="sm sec" data-unlink="${o.id}">Unlink</button>`;else if(l.a===st.id)b=`<span class="tag">request sent</span>`;else b=`<button class="sm" data-linkok="${o.id}">Accept request</button>`;
