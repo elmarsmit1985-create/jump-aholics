@@ -1,0 +1,6 @@
+-- Applied to project ivmsvsycqphamlpnrecq on 2026-12-18 (migration "franchise_owner_has_own_studio").
+-- The franchise owner registers on the studio owner form like everyone else. Her studio is created and goes live
+-- like any other; her account also gets the franchise role (admin dashboard), matched on ID number + name + surname.
+-- Only the owner branch of handle_new_user changed from 003: both branches now create the studio, and the role is
+-- 'franchise' when private.franchise_admins matches, otherwise 'owner'.
+-- See 003_owners_live_and_franchise_by_id.sql for the full function and the reserved-ID check.

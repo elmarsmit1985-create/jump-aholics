@@ -300,6 +300,9 @@ async function regView(){
 
 // ---------- shell ----------
 const TABS={attendee:[['book','Book'],['mine','My bookings'],['profile','Profile']],owner:[['schedule','Schedule'],['members','Members'],['settings','Studio settings']],franchise:[['dash','Dashboard'],['studios','Studios']]};
+// the franchise owner also runs her own studio: admin tabs plus her studio's tabs
+const tabsFor=u=>u.role==='franchise'&&u.studioId?[['dash','Dashboard'],['studios','Studios'],['schedule','My studio'],['members','Members'],['settings','Settings']]:TABS[u.role];
+const runsStudio=u=>!!u&&!!u.studioId&&(u.role==='owner'||u.role==='franchise');
 function render(){
   if(!session)return loginView();
   if(!me){$('#view').innerHTML=`<div class="login"><div class="card mute">Loading your account…</div></div>`;return}
@@ -308,9 +311,9 @@ function render(){
   $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Studio owner (pending)',attendee:'Member'}[me.role]}${st?' · '+st.name:''}`;
   if(me.role==='pending_owner')return pendingView(st);
   if(me.role==='attendee'&&!me.studioId)return waitView();
-  if(!tab||!TABS[me.role].some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash'}[me.role];
+  if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash'}[me.role];
   $('#tabs').hidden=false;
-  $('#tabs').innerHTML=TABS[me.role].map(([k,l])=>`<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('');
+  $('#tabs').innerHTML=tabsFor(me).map(([k,l])=>`<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('');
   ({book:bookView,mine:mineView,profile:profileView,schedule:scheduleView,members:membersView,settings:settingsView,dash:dashView,studios:studiosView})[tab]();
 }
 function pendingView(st){$('#tabs').hidden=true;
@@ -478,7 +481,7 @@ function settingsView(){
     act(async()=>{await q(sb.from('packs').insert({studio_id:st.id,name:n,period:$('#pp').value,classes:Math.max(1,+$('#pc').value||1),price:Math.max(0,+$('#pr').value||0)}))},'Pack added')};
 }
 document.addEventListener('click',e=>{
-  if(!me||me.role!=='owner')return;const sid=me.studioId;
+  if(!runsStudio(me))return;const sid=me.studioId;
   const dp=e.target.closest('[data-delpack]');if(dp){if(DB.users.some(u=>u.role==='attendee'&&u.membership.packId===dp.dataset.delpack))return toast('Members are on this pack — move them first');
     act(async()=>{await q(sb.from('packs').update({active:false}).eq('id',dp.dataset.delpack))},'Pack removed');return}
   const lr=e.target.closest('[data-linkreq]');if(lr){act(async()=>{await q(sb.from('studio_links').insert({a:sid,b:lr.dataset.linkreq}));await alertOwner(lr.dataset.linkreq,`Link request from ${studio(sid).name}`)},'Link request sent');return}
