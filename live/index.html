@@ -84,7 +84,16 @@ nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 .pw .eye:hover,.pw .eye[aria-pressed="true"]{color:var(--ink)}
 .tickgrid{display:grid;gap:.15rem .5rem;margin:.2rem 0}
 .tickgrid.days{grid-template-columns:repeat(4,minmax(0,1fr))}
-.tickgrid.hours{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ttdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.3rem;margin:.3rem 0 .5rem}
+.ttd{padding:.45rem .1rem;display:flex;flex-direction:column;align-items:center;gap:.1rem;background:transparent;border:1px solid var(--line);color:inherit;border-radius:10px;min-width:0}
+.ttd small{font-size:.62rem;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ttd.off{opacity:.55}.ttd.on{background:var(--btn);border-color:var(--or);color:#fff;opacity:1}
+.ttbox{border:1px solid var(--line);border-radius:12px;padding:.6rem .7rem}
+.ttrow{display:flex;align-items:center;gap:.35rem;margin:.35rem 0}.ttrow>.mute{flex:1;white-space:nowrap}
+.ttrow select{width:4.7rem;flex:none;margin:0;padding:.45rem .3rem;text-align:center;font-size:1.05rem;font-variant-numeric:tabular-nums}
+.ttrow button{margin:0 0 0 .3rem;padding:.45rem .7rem;flex:none}
+.ttact{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.5rem}.ttact button{margin:0}
+.ttcopy{margin-top:.6rem;border-top:1px solid var(--line);padding-top:.5rem}
 .tickgrid .tick{margin:.3rem 0;align-items:center}
 .packrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;align-items:end}
 .packrow input,.packrow select{height:48px}
@@ -116,7 +125,6 @@ const authStore={
   removeItem:k=>{try{localStorage.removeItem(k);sessionStorage.removeItem(k)}catch(e){}}};
 const sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{storage:authStore,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 
-const HOURS=[5,6,7,8,9,10,11,12,13,14,15,16,17,18];
 const DAYN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const WAIVER_V=1;
 const WAIVER_HTML=`<b>SA Jump-Aholics – Liability Waiver and Health Declaration (v1)</b><ol>
@@ -139,7 +147,8 @@ const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
 const monday=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());const w=(x.getDay()+6)%7;return addDays(x,-w)};
 const fmtD=d=>d.toLocaleDateString('en-ZA',{weekday:'short',day:'numeric',month:'short'});
 const fmtDT=iso=>iso?new Date(iso).toLocaleString('en-ZA',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
-const slotLbl=h=>`${pad(h)}:00 – ${pad(h+1)}:00`;
+const hm=m=>`${pad(Math.floor(m/60))}:${pad(m%60)}`;
+const slotLbl=m=>hm(m);
 const R=n=>'R'+Number(n).toLocaleString('en-ZA');
 
 // ---------- SA ID ----------
@@ -160,11 +169,13 @@ function payOf(u,d){const pk=packOf(u);if(!pk)return null;return DB.payments.fin
 function isPaid(u,d){return !!payOf(u,d)}
 const fullName=u=>u?`${u.name} ${u.surname}`:'?';
 const hasHealth=u=>u&&u.health&&u.health.some(h=>h.text&&!/^none\.?$/i.test(h.text.trim()));
-const isOpen=(st,d,h)=>!st.closedDays.includes(d.getDay())&&!st.slotsOff.includes(h);
+// class times are minutes after midnight, set per weekday by each studio
+const timesFor=(st,d)=>(st&&st.tt&&st.tt[d.getDay()])||[];
+const isOpen=(st,d,m)=>timesFor(st,d).includes(m);
 const slotBk=(sid,key,h)=>DB.bookings.filter(b=>b.studioId===sid&&b.date===key&&b.hour===h&&b.status==='booked');
 // members can only see their own bookings, so open spots come from a count the database gives everyone
 const slotCount=(sid,key,h)=>me&&me.role==='attendee'?(DB.counts[`${sid}|${key}|${h}`]||0):slotBk(sid,key,h).length;
-const startOf=(key,h)=>{const d=parseDk(key);d.setHours(h);return d};
+const startOf=(key,m)=>{const d=parseDk(key);d.setHours(Math.floor(m/60),m%60,0,0);return d};
 const linkedStudios=sid=>DB.links.filter(l=>l.status==='linked'&&(l.a===sid||l.b===sid)).map(l=>l.a===sid?l.b:l.a).filter(id=>studio(id));
 
 // ---------- data ----------
@@ -173,7 +184,7 @@ async function q(p){const {data,error}=await p;if(error)throw error;return data}
 //  - "full": studios, packs, people, health notes, links. At sign-in, after changes, and every 15 minutes.
 //  - "light": bookings, payments and notifications for the week(s) on screen. Every 30 s (5 min for the franchise).
 let lastFull=0,lastLight=0;
-const mapStudios=(st,pk)=>st.map(s=>({id:s.id,name:s.name,town:s.town||'',ownerId:s.owner_id,spots:s.spots,closedDays:s.closed_days||[],slotsOff:s.slots_off||[],
+const mapStudios=(st,pk)=>st.map(s=>({id:s.id,name:s.name,town:s.town||'',ownerId:s.owner_id,spots:s.spots,closedDays:s.closed_days||[],tt:[0,1,2,3,4,5,6].map(d=>((s.timetable||{})[d]||[]).map(Number).sort((a,b)=>a-b)),
     payfast:s.payfast_merchant_id?{merchantId:s.payfast_merchant_id}:null,status:s.status,address:s.address||'',phone:s.contact_phone||'',createdAt:s.created_at,
     packs:pk.filter(p=>p.studio_id===s.id).map(p=>({id:p.id,name:p.name,period:p.period,classes:p.classes,price:+p.price}))}));
 async function loadFull(){
@@ -212,7 +223,7 @@ async function loadLight(){
   }
   const [bk,pay,al]=await Promise.all([q(bq),q(pq),
     q(sb.from('notifications').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(20))]);
-  DB.bookings=bk.map(b=>({id:b.id,userId:b.user_id,studioId:b.studio_id,date:b.class_date,hour:b.hour,status:b.status,attended:b.attended,at:b.created_at}));
+  DB.bookings=bk.map(b=>({id:b.id,userId:b.user_id,studioId:b.studio_id,date:b.class_date,hour:b.start_min,status:b.status,attended:b.attended,at:b.created_at}));
   DB.payments=pay.map(p=>({id:p.id,userId:p.user_id,key:p.period_key,amount:+p.amount,at:p.paid_at,method:p.method,ref:p.ref,by:p.recorded_by}));
   DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at}));
   DB.counts={};DB.countWeeks={};lastLight=Date.now();
@@ -221,7 +232,7 @@ async function loadAll(full=true){if(full||!lastFull||Date.now()-lastFull>15*60e
 async function ensureCounts(sid,ws){
   const k=sid+'|'+dk(ws);if(DB.countWeeks[k])return;DB.countWeeks[k]=1;
   try{const rows=await q(sb.rpc('slot_counts',{p_studio:sid,p_from:dk(ws),p_to:dk(addDays(ws,6))}));
-    rows.forEach(r=>DB.counts[`${sid}|${r.class_date}|${r.hour}`]=r.booked);render()}catch(e){DB.countWeeks[k]=0;showErr(e)}
+    rows.forEach(r=>DB.counts[`${sid}|${r.class_date}|${r.start_min}`]=r.booked);render()}catch(e){DB.countWeeks[k]=0;showErr(e)}
 }
 async function refresh(full){if(!session)return;try{await loadAll(!!full)}catch(e){showErr(e)}render()}
 const reloadWeek=()=>{if(me&&me.role!=='attendee')refresh(false)};
@@ -243,7 +254,7 @@ function waNum(ph){let d=String(ph||'').replace(/\D/g,'');if(d.startsWith('00'))
 function waLink(ph,text){const n=waNum(ph);return n?`https://wa.me/${n}?text=${encodeURIComponent(text)}`:''}
 function waBtn(ph,text,label){const l=waLink(ph,text);return l?`<a class="wa" href="${esc(l)}" target="_blank" rel="noopener">${WA_ICON}${esc(label||'WhatsApp')}</a>`:''}
 const WA_ICON='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
-const classTxt=(date,h)=>`${pad(h)}:00 class on ${fmtD(parseDk(date))}`;
+const classTxt=(date,m)=>`${hm(m)} class on ${fmtD(parseDk(date))}`;
 
 // ---------- phone notifications (web push) ----------
 const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
@@ -400,8 +411,7 @@ async function regView(){
   <label for="osa">Physical address</label><textarea id="osa" rows="2" placeholder="Street address of the studio"></textarea>
   <label for="osp">Studio contact number</label><input id="osp" type="tel" placeholder="Number members can call">
   <label for="osc">Spots per class (number of rebounders)</label><input id="osc" type="number" min="1" max="150" value="10">
-  <label>Open days</label><div class="tickgrid days">${[1,2,3,4,5,6,0].map(d=>`<label class="chk tick"><input type="checkbox" data-rod="${d}" ${d===0?'':'checked'}>${DAYN[d]}</label>`).join('')}</div>
-  <p class="mute">After registering, set your class times, packs and prices under Studio settings.</p>
+  <p class="mute">After registering, set your own class times for each day, and your packs and prices, under Studio settings.</p>
   <label class="chk"><input type="checkbox" id="rpop"><span>I consent to SA Jump-Aholics processing my personal information and my studio's details under POPIA.</span></label>
   <label class="chk"><input type="checkbox" id="rown"><span>${esc(OWNER_CLAUSE)}</span></label>`:''}
     <div class="err" id="rerr"></div>
@@ -433,7 +443,7 @@ async function regView(){
       if(!$('#rpop').checked)return err('Please give your POPIA consent.');
       if(!$('#rown').checked)return err('Please confirm that you own or manage this studio.');
       Object.assign(data,{id_number:id,popia_at:t,studio_name:v('#osn'),studio_town:v('#ost'),studio_address:v('#osa'),studio_phone:v('#osp'),
-        spots:Math.max(1,Math.min(150,+v('#osc')||10)),closed_days:$$('[data-rod]').filter(c=>!c.checked).map(c=>+c.dataset.rod)});
+        spots:Math.max(1,Math.min(150,+v('#osc')||10))});
     }
     const b=$('#rbtn');b.disabled=true;b.textContent='Creating account…';
     const {data:res,error}=await sb.auth.signUp({email:em,password:$('#rpw').value,options:{data,emailRedirectTo:location.origin+location.pathname}});
@@ -474,7 +484,7 @@ $('#logoutBtn').onclick=async()=>{await sb.auth.signOut()};
 function weekStrip(st){
   const m=monday(addDays(new Date(),weekOff*7));const today=dk(new Date());
   return `<div class="row"><button class="sec sm" data-wk="-1" aria-label="Previous week">‹</button><b class="sp" style="text-align:center">${fmtD(m)} – ${fmtD(addDays(m,6))}</b><button class="sec sm" data-wk="1" aria-label="Next week">›</button></div>
-  <div class="days">${[0,1,2,3,4,5,6].map(i=>{const d=addDays(m,i),k=dk(d);const closed=st&&st.closedDays.includes(d.getDay());
+  <div class="days">${[0,1,2,3,4,5,6].map(i=>{const d=addDays(m,i),k=dk(d);const closed=st&&!timesFor(st,d).length;
     return `<button class="day ${k===selDay?'on':''} ${k===today?'today':''} ${closed?'closed':''}" data-day="${k}"><small>${DAYN[d.getDay()]}</small><b>${d.getDate()}</b>${closed?'<small>closed</small>':''}</button>`}).join('')}</div>`;
 }
 document.addEventListener('click',e=>{const w=e.target.closest('[data-wk]');if(w){weekOff+=+w.dataset.wk;selDay=dk(addDays(monday(addDays(new Date(),weekOff*7)),weekOff===0?((new Date().getDay()+6)%7):0));render();reloadWeek();return}
@@ -505,8 +515,8 @@ function bookView(){
     :`<div class="card" style="border-color:#ffc04d"><b class="warn">No membership pack yet</b><p class="mute" style="margin:.3rem 0 0">Choose a pack under Profile, or ask your studio owner to set one up, before you can book.</p></div>`;
   if(pk&&!isPaid(me,new Date()))html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">Payment outstanding</b> <span class="mute">· ${R(pk.price)} for this ${pk.period}</span>${payBlock(me)}</div>`;
   html+=`<h3>${fmtD(d)} · ${esc(st.name)}</h3>`;
-  if(st.closedDays.includes(d.getDay()))html+=`<div class="card mute">The studio is closed on ${DAYN[d.getDay()]}s.</div>`;
-  else html+=HOURS.filter(h=>!st.slotsOff.includes(h)).map(h=>{
+  if(!timesFor(st,d).length)html+=`<div class="card mute">No classes on ${DAYN[d.getDay()]}s at this studio.</div>`;
+  else html+=timesFor(st,d).map(h=>{
     const n=slotCount(st.id,selDay,h),mine=slotBk(st.id,selDay,h).find(b=>b.userId===me.id),left=Math.max(0,st.spots-n),start=startOf(selDay,h);
     let btn;
     if(mine){const late=start-new Date()<2*3600e3;btn=start<=new Date()?`<button class="sm" disabled>Done</button>`:late?`<button class="sm" disabled title="Less than 2 hours to class">Booked · locked</button>`:`<button class="sm sec" data-cancel="${mine.id}">Cancel booking</button>`}
@@ -518,7 +528,7 @@ function bookView(){
 document.addEventListener('click',e=>{if(!me)return;
   const b=e.target.closest('[data-book]');if(b){const h=+b.dataset.book,st=studio(bookStudio),day=selDay;if(bookingCheck(me,st,day,h)!=='ok')return render();
     b.disabled=true;b.textContent='Booking…';
-    act(async()=>{await q(sb.rpc('book_class',{p_studio:st.id,p_date:day,p_hour:h}));
+    act(async()=>{await q(sb.rpc('book_class',{p_studio:st.id,p_date:day,p_min:h}));
       await alertOwner(st.id,`Booked: ${fullName(me)} · ${fmtD(parseDk(day))} ${slotLbl(h)}${st.id!==me.studioId?' (visitor from '+studio(me.studioId).name+')':''}`)}).then(ok=>{if(!ok)return;
       const wa=waBtn(st.phone,`Hi, this is ${fullName(me)}. I've booked the ${classTxt(day,h)} at ${st.name}. See you there!`,'Let the studio know on WhatsApp');
       modal(`<h3>Class booked</h3><p>${esc(slotLbl(h))} · ${esc(fmtD(parseDk(day)))} · ${esc(st.name)}</p><p class="mute">Your studio owner has been notified in the app.${wa?' You can also send them a WhatsApp:':''}</p>${wa}<button class="sec" style="width:100%;margin-top:.8rem" data-a="close">Done</button>`)});return}
@@ -575,8 +585,8 @@ function scheduleView(){
   let html=installCard()+`<h2>${esc(st.name)} schedule</h2>`+pushNudge()+notesCard(5);
   if(!st.packs.length)html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">Set up your packs</b><p class="mute" style="margin:.3rem 0 0">Add your weekly and monthly packs and prices under Studio settings, so members can choose one and book.</p></div>`;
   html+=weekStrip(st)+`<h3>${fmtD(d)}</h3>`;
-  if(st.closedDays.includes(d.getDay()))html+=`<div class="card mute">Closed on ${DAYN[d.getDay()]}s. Change this under Studio settings.</div>`;
-  else html+=HOURS.filter(h=>!st.slotsOff.includes(h)).map(h=>{const bk=slotBk(st.id,selDay,h);const started=startOf(selDay,h)<=now;
+  if(!timesFor(st,d).length)html+=`<div class="card mute">No classes on ${DAYN[d.getDay()]}s. Add class times under Studio settings.</div>`;
+  else html+=timesFor(st,d).map(h=>{const bk=slotBk(st.id,selDay,h);const started=startOf(selDay,h)<=now;
     return `<div class="card"><div class="row"><span class="t" style="font-weight:700;color:var(--cy)">${slotLbl(h)}</span><span class="sp mute">${bk.length}/${st.spots} booked</span></div><div class="bar"><i style="width:${Math.min(100,bk.length/st.spots*100)}%"></i></div>
     ${bk.map(b=>{const u=user(b.userId)||{name:'Member',surname:'',phone:'',health:[]};return `<div class="att"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?`<button class="sm sec" data-health="${u.id}" aria-label="Health notes"><span class="warn">⚠</span></button>`:''} ${u.studioId&&u.studioId!==st.id?'<span class="tag">visitor</span>':''} ${u.id&&isPaid(u,d)?'':'<span class="tag" style="color:#ffc04d">unpaid</span>'}<div class="mute">${esc(u.phone)}</div>${waBtn(u.phone,`Hi ${u.name}, this is ${st.name} about your ${classTxt(selDay,h)}. `,'WhatsApp')}</div>
       ${started?`<button class="sm ${b.attended===true?'yes':'sec'}" data-att="${b.id}" data-v="1">Present</button><button class="sm ${b.attended===false?'no':'sec'}" data-att="${b.id}" data-v="0">Absent</button>`:`<button class="sm sec" data-cancel="${b.id}">Cancel</button>`}</div>`}).join('')||'<div class="mute" style="margin-top:.4rem">No bookings</div>'}</div>`}).join('');
@@ -607,6 +617,36 @@ function membersView(){
   const unpaid=ms.filter(u=>packOf(u)&&!isPaid(u,new Date())).length;
   $('#view').innerHTML=`<h2>Members</h2><p class="mute">${ms.length} members · ${unpaid} with payment outstanding for the current week/month. Tap “Mark paid” when someone pays cash, EFT or on the card machine.</p>${ms.map(u=>memberCard(u,true)).join('')||'<div class="card mute">No members yet. Share the app link so members can register at your studio.</div>'}`;
 }
+// ---- class timetable editor (draft kept until "Save class settings") ----
+let TT=null,ttDay=1,ttCopy=false;
+const ttDraft=st=>{if(!TT||TT.sid!==st.id)TT={sid:st.id,days:st.tt.map(a=>a.slice())};return TT.days};
+const ttSorted=days=>days.map(a=>[...new Set(a)].sort((x,y)=>x-y));
+const ttDirty=st=>TT&&TT.sid===st.id&&JSON.stringify(ttSorted(TT.days))!==JSON.stringify(st.tt);
+const HSEL=Array.from({length:20},(_,i)=>i+4),MSEL=Array.from({length:12},(_,i)=>i*5);
+function ttEditor(st){
+  const days=ttDraft(st),list=days[ttDay];
+  return `<div class="ttdays">${[1,2,3,4,5,6,0].map(d=>`<button type="button" class="ttd ${d===ttDay?'on':''} ${days[d].length?'':'off'}" data-ttday="${d}"><b>${DAYN[d]}</b><small>${days[d].length?days[d].length+'×':'closed'}</small></button>`).join('')}</div>
+  <div class="ttbox"><div class="row"><b class="sp">${({0:'Sunday',1:'Monday',2:'Tuesday',3:'Wednesday',4:'Thursday',5:'Friday',6:'Saturday'})[ttDay]}</b>${list.length?`<span class="mute">${ttSorted([list])[0].map(hm).join(' · ')}</span>`:''}</div>
+  ${list.map((m,i)=>`<div class="ttrow"><span class="mute">Class ${i+1}</span><select data-tth="${i}" aria-label="Hour">${HSEL.map(h=>`<option value="${h}" ${h===Math.floor(m/60)?'selected':''}>${pad(h)}</option>`).join('')}</select><b>:</b><select data-ttm="${i}" aria-label="Minutes">${MSEL.map(x=>`<option value="${x}" ${x===m%60?'selected':''}>${pad(x)}</option>`).join('')}</select><button type="button" class="sm sec" data-ttdel="${i}" aria-label="Remove class">✕</button></div>`).join('')||`<p class="mute" style="margin:.5rem 0">No classes on ${DAYN[ttDay]}s. The studio shows as closed that day.</p>`}
+  <div class="ttact"><button type="button" class="sm" data-ttadd>+ Add class time</button>${list.length?`<button type="button" class="sm sec" data-ttcopy>Copy to other days</button>`:''}${list.length?`<button type="button" class="sm sec" data-ttclear>Clear day</button>`:''}</div>
+  ${ttCopy&&list.length?`<div class="ttcopy"><p class="mute" style="margin:.2rem 0">Copy ${DAYN[ttDay]}'s times to:</p><div class="tickgrid days">${[1,2,3,4,5,6,0].filter(d=>d!==ttDay).map(d=>`<label class="chk tick"><input type="checkbox" data-ttto="${d}">${DAYN[d]}</label>`).join('')}</div><button type="button" class="sm" data-ttapply>Copy times</button></div>`:''}</div>
+  ${ttDirty(st)?'<p class="warn" style="margin:.4rem 0 0">Unsaved changes. Tap Save class settings to keep this timetable.</p>':''}`;
+}
+function ttRedraw(){const st=studio(me.studioId),el=$('#ttEd');if(st&&el)el.innerHTML=ttEditor(st)}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-ttday],[data-ttadd],[data-ttdel],[data-ttcopy],[data-ttclear],[data-ttapply]');if(!t||!me)return;
+  const st=studio(me.studioId);if(!st)return;const days=ttDraft(st),list=days[ttDay];
+  if(t.dataset.ttday!==undefined){TT.days=ttSorted(days);ttDay=+t.dataset.ttday;ttCopy=false}
+  else if(t.hasAttribute('data-ttadd')){if(list.length>=30)return toast('That is the most classes for one day');let m=list.length?Math.min(23*60+55,Math.max(...list)+60):6*60;while(list.includes(m)&&m<1435)m+=5;list.push(m)}
+  else if(t.dataset.ttdel!==undefined)list.splice(+t.dataset.ttdel,1);
+  else if(t.hasAttribute('data-ttcopy'))ttCopy=!ttCopy;
+  else if(t.hasAttribute('data-ttclear'))days[ttDay]=[];
+  else if(t.hasAttribute('data-ttapply')){const to=$$('[data-ttto]').filter(c=>c.checked).map(c=>+c.dataset.ttto);if(!to.length)return toast('Tick the days to copy to');to.forEach(d=>days[d]=ttSorted([list])[0]);ttCopy=false;toast(`Copied to ${to.map(d=>DAYN[d]).join(', ')}. Remember to save.`)}
+  ttRedraw()});
+document.addEventListener('change',e=>{const s=e.target.closest('[data-tth],[data-ttm]');if(!s||!me)return;const st=studio(me.studioId);if(!st)return;
+  const list=ttDraft(st)[ttDay],i=+(s.dataset.tth??s.dataset.ttm),row=s.closest('.ttrow');
+  const m=+row.querySelector('[data-tth]').value*60+ +row.querySelector('[data-ttm]').value;
+  if(list.some((x,j)=>j!==i&&x===m)){toast(`There is already a class at ${hm(m)}`);return ttRedraw()}
+  list[i]=m;ttRedraw()});
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id&&s.status==='active');
   const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
@@ -615,9 +655,8 @@ function settingsView(){
   <label for="sda">Physical address</label><textarea id="sda" rows="2">${esc(st.address)}</textarea><label for="sdp">Studio contact number</label><input id="sdp" type="tel" value="${esc(st.phone)}">
   <button id="saveDet" style="margin-top:.6rem">Save details</button></div>
   <div class="card"><h3>Classes</h3><label for="sps">Spots per class</label><input id="sps" type="number" min="1" max="150" value="${st.spots}">
-  <label>Open days</label><div class="tickgrid days">${[1,2,3,4,5,6,0].map(d=>`<label class="chk tick"><input type="checkbox" data-od="${d}" ${st.closedDays.includes(d)?'':'checked'}>${DAYN[d]}</label>`).join('')}</div>
-  <p class="mute" style="margin:.4rem 0 0">Removing a time or closing a day cancels members' future bookings in those classes. They are notified, and you can WhatsApp them.</p>
-  <label>Hourly slots (05:00 – 19:00)</label><div class="tickgrid hours">${HOURS.map(h=>`<label class="chk tick"><input type="checkbox" data-hr="${h}" ${st.slotsOff.includes(h)?'':'checked'}>${pad(h)}:00</label>`).join('')}</div>
+  <label>Class timetable</label><div id="ttEd">${ttEditor(st)}</div>
+  <p class="mute" style="margin:.5rem 0 0">Removing a class time cancels members' future bookings in that class. They are notified, and you can WhatsApp them.</p>
   <button id="saveCls" style="margin-top:.6rem">Save class settings</button></div>
   <div class="card"><h3>Packs and pricing</h3>${st.packs.map(p=>`<div class="att"><div class="sp"><b>${esc(p.name)}</b><div class="mute">${p.classes>=99?'Unlimited':p.classes+' classes'} per ${p.period} · ${R(p.price)}</div></div><button class="sm sec" data-delpack="${p.id}">Remove</button></div>`).join('')||'<p class="mute">No packs yet.</p>'}
   <div class="row" style="margin-top:.6rem"><div class="sp"><label for="pn">Pack name</label><input id="pn" placeholder="Weekly 2 classes"></div></div>
@@ -630,11 +669,11 @@ function settingsView(){
   $('#saveDet').onclick=()=>{const n=$('#sdn').value.trim();if(!n)return toast('Studio name is required');
     act(async()=>{await q(sb.from('studios').update({name:n,town:$('#sdt').value.trim(),address:$('#sda').value.trim(),contact_phone:$('#sdp').value.trim()}).eq('id',st.id))},'Studio details saved')};
   $('#saveCls').onclick=async()=>{const t0=new Date(Date.now()-5000).toISOString();
-    const ok=await act(async()=>{await q(sb.from('studios').update({spots:Math.max(1,Math.min(150,+$('#sps').value||10)),closed_days:$$('[data-od]').filter(c=>!c.checked).map(c=>+c.dataset.od),slots_off:$$('[data-hr]').filter(c=>!c.checked).map(c=>+c.dataset.hr)}).eq('id',st.id))},'Class settings saved');
-    if(!ok)return;
-    try{const gone=await q(sb.from('bookings').select('id,user_id,class_date,hour').eq('studio_id',st.id).eq('status','cancelled').eq('cancelled_by',me.id).gte('cancelled_at',t0).order('class_date'));
+    const ok=await act(async()=>{await q(sb.from('studios').update({spots:Math.max(1,Math.min(150,+$('#sps').value||10)),timetable:Object.fromEntries(ttSorted(ttDraft(st)).map((a,d)=>[d,a]))}).eq('id',st.id))},'Class settings saved');
+    if(!ok)return;TT=null;render();
+    try{const gone=await q(sb.from('bookings').select('id,user_id,class_date,start_min').eq('studio_id',st.id).eq('status','cancelled').eq('cancelled_by',me.id).gte('cancelled_at',t0).order('class_date'));
       if(gone.length)modal(`<h3>${gone.length} booking${gone.length>1?'s':''} cancelled</h3><p class="mute">These members were booked into classes you removed. Their bookings were cancelled and they get a notification on their phone. You can also WhatsApp them:</p>
-      ${gone.map(b=>{const u=user(b.user_id);return `<div class="att"><div class="sp"><b>${esc(fullName(u))}</b><div class="mute">${esc(classTxt(b.class_date,b.hour))}</div></div>${waBtn(u&&u.phone,`Hi ${u?u.name:''}, this is ${st.name}. We've changed our class times, so your ${classTxt(b.class_date,b.hour)} has been cancelled. Sorry for the inconvenience — please book another time in the Jump-Aholics app.`,'WhatsApp')}</div>`}).join('')}
+      ${gone.map(b=>{const u=user(b.user_id);return `<div class="att"><div class="sp"><b>${esc(fullName(u))}</b><div class="mute">${esc(classTxt(b.class_date,b.start_min))}</div></div>${waBtn(u&&u.phone,`Hi ${u?u.name:''}, this is ${st.name}. We've changed our class times, so your ${classTxt(b.class_date,b.start_min)} has been cancelled. Sorry for the inconvenience — please book another time in the Jump-Aholics app.`,'WhatsApp')}</div>`}).join('')}
       <button class="sec" style="width:100%;margin-top:.8rem" data-a="close">Done</button>`)}catch(e){showErr(e)}};
   $('#addPack').onclick=()=>{const n=$('#pn').value.trim();if(!n)return toast('Give the pack a name');
     act(async()=>{await q(sb.from('packs').insert({studio_id:st.id,name:n,period:$('#pp').value,classes:Math.max(1,+$('#pc').value||1),price:Math.max(0,+$('#pr').value||0)}))},'Pack added')};
@@ -652,7 +691,7 @@ document.addEventListener('click',e=>{
 function report(st,ws){
   const r={slots:0,spots:0,booked:0,held:0,empty:0,attended:0,noshow:0,unmarked:0,paid:0,unpaid:0,days:[]};const now=new Date();
   for(let i=0;i<7;i++){const d=addDays(ws,i),k=dk(d);const day={d,booked:0,attended:0,slots:0};
-    if(!st.closedDays.includes(d.getDay()))HOURS.filter(h=>!st.slotsOff.includes(h)).forEach(h=>{const bk=slotBk(st.id,k,h);r.slots++;day.slots++;r.spots+=st.spots;r.booked+=bk.length;day.booked+=bk.length;bk.length?r.held++:r.empty++;
+    timesFor(st,d).forEach(h=>{const bk=slotBk(st.id,k,h);r.slots++;day.slots++;r.spots+=st.spots;r.booked+=bk.length;day.booked+=bk.length;bk.length?r.held++:r.empty++;
       bk.forEach(b=>{if(b.attended===true){r.attended++;day.attended++}else if(b.attended===false)r.noshow++;else if(startOf(k,h)<=now)r.unmarked++;const u=user(b.userId);u&&isPaid(u,d)?r.paid++:r.unpaid++})});
     r.days.push(day)}
   const we=addDays(ws,7);r.card=0;r.eft=0;r.cash=0;
@@ -680,7 +719,7 @@ function dashView(){
     ${r.days.map(d=>`<div class="row" style="margin:.35rem 0"><span style="width:6.5rem" class="mute">${fmtD(d.d)}</span><div class="sp"><div class="bar" style="height:14px"><i style="width:${d.booked/mx*100}%"></i></div></div><span style="width:7rem;text-align:right">${d.slots?`${d.booked} booked · ${d.attended} att.`:'closed'}</span></div>`).join('')}</div>
     <div class="card"><h3>Bookings this week</h3><div class="scroll"><table><thead><tr><th>Date</th><th>Class</th><th>Member</th><th>Attended</th><th>Paid</th></tr></thead><tbody>
     ${DB.bookings.filter(b=>b.studioId===s.id&&b.status==='booked'&&parseDk(b.date)>=ws&&parseDk(b.date)<addDays(ws,7)).sort((a,b)=>startOf(a.date,a.hour)-startOf(b.date,b.hour)).map(b=>{const u=user(b.userId);
-      return `<tr><td>${fmtD(parseDk(b.date))}</td><td>${pad(b.hour)}:00</td><td>${esc(fullName(u))}${hasHealth(u)?' <span class="warn">⚠</span>':''}</td><td>${b.attended===true?'Yes':b.attended===false?'No':'—'}</td><td>${(()=>{const p=u&&payOf(u,parseDk(b.date));return p?'Yes · '+PMS[p.method||'cash']:'No'})()}</td></tr>`}).join('')||'<tr><td colspan="5" class="mute">No bookings this week</td></tr>'}</tbody></table></div></div>
+      return `<tr><td>${fmtD(parseDk(b.date))}</td><td>${hm(b.hour)}</td><td>${esc(fullName(u))}${hasHealth(u)?' <span class="warn">⚠</span>':''}</td><td>${b.attended===true?'Yes':b.attended===false?'No':'—'}</td><td>${(()=>{const p=u&&payOf(u,parseDk(b.date));return p?'Yes · '+PMS[p.method||'cash']:'No'})()}</td></tr>`}).join('')||'<tr><td colspan="5" class="mute">No bookings this week</td></tr>'}</tbody></table></div></div>
     <h3>Members</h3>${DB.users.filter(u=>u.role==='attendee'&&u.studioId===s.id).map(u=>memberCard(u,false)).join('')||'<div class="card mute">No members yet.</div>'}`;
   }
   if(act_.length)html+=`<button class="sec" id="csv" style="width:100%;margin-top:.6rem">Copy weekly report (CSV)</button>`;
@@ -695,7 +734,7 @@ document.addEventListener('click',e=>{const p=e.target.closest('[data-pick]');if
   const t=e.target.closest('#view [data-tab]');if(t){tab=t.dataset.tab;render()}});
 function studioCard(s){const o=user(s.ownerId);const n=DB.users.filter(u=>u.role==='attendee'&&u.studioId===s.id).length;
   return `<div class="card"><div class="row"><div class="sp"><b>${esc(s.name)}</b> <span class="mute">${esc(s.town)}</span>${s.createdAt&&new Date(s.createdAt)>addDays(new Date(),-7)?' <span class="tag" style="color:var(--cy)">new</span>':''}
-  <div class="mute">${esc(s.address)}${s.phone?' · '+esc(s.phone):''}<br>Owner: ${esc(fullName(o))}${o?' · '+esc(o.phone)+' · '+esc(o.email)+(o.idNumber?' · ID '+esc(o.idNumber):''):''}<br>${s.spots} spots per class · closed ${s.closedDays.length?s.closedDays.map(d=>DAYN[d]).join(', '):'never'} · ${n} members · ${s.packs.length} packs<br>Registered ${fmtDT(s.createdAt)}</div></div>
+  <div class="mute">${esc(s.address)}${s.phone?' · '+esc(s.phone):''}<br>Owner: ${esc(fullName(o))}${o?' · '+esc(o.phone)+' · '+esc(o.email)+(o.idNumber?' · ID '+esc(o.idNumber):''):''}<br>${s.spots} spots per class · ${s.tt.reduce((n,a)=>n+a.length,0)} classes a week · ${n} members · ${s.packs.length} packs<br>Registered ${fmtDT(s.createdAt)}</div></div>
   ${s.status==='active'?`<button class="sm sec" data-pick="${s.id}">View</button>`:''}</div>${o&&o.id!==me.id?waBtn(o.phone,`Hi ${o.name}, this is ${fullName(me)} from SA Jump-Aholics. `,'WhatsApp '+o.name):''}</div>`}
 function studiosView(){
   const list=activeStudios().slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
