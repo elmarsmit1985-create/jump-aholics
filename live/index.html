@@ -52,6 +52,7 @@ nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 .day.on{border-color:var(--or)}.day.today{box-shadow:inset 0 0 0 1px var(--cy)}.day.closed{opacity:.4}.day.hol{opacity:1;background:linear-gradient(180deg,rgba(245,10,180,.22),var(--card))}.day small.ph{color:var(--or);font-weight:700;font-size:.6rem}
 .annbody{max-height:55vh;overflow:auto;line-height:1.5;white-space:normal}
 details.ann{border-top:1px solid var(--line);padding:.5rem 0}details.ann summary{cursor:pointer}
+.sbar{display:flex;gap:.5rem;align-items:center;margin:0 0 .8rem}.sbar select{flex:1;margin:0}.sbar button{margin:0;white-space:nowrap}
 .card.hol{border-color:var(--or);padding:.6rem .9rem;color:var(--ink)}.card.hol b{color:var(--or)}
 .slot{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.75rem .9rem}
 .slot .t{font-weight:700;color:var(--cy);min-width:6.5rem}
@@ -193,18 +194,23 @@ const mapStudios=(st,pk)=>st.map(s=>({id:s.id,name:s.name,town:s.town||'',ownerI
     payfast:s.payfast_merchant_id?{merchantId:s.payfast_merchant_id}:null,status:s.status,address:s.address||'',phone:s.contact_phone||'',createdAt:s.created_at,
     packs:pk.filter(p=>p.studio_id===s.id).map(p=>({id:p.id,name:p.name,period:p.period,classes:p.classes,price:+p.price}))}));
 async function loadFull(){
-  const [st,pk,pr,hu,ln]=await Promise.all([
+  const [st,pk,pr,hu,ln,sf]=await Promise.all([
     q(sb.from('studios').select('*').order('name')),
     q(sb.from('packs').select('*').eq('active',true).order('price')),
     q(sb.from('profiles').select('*')),
     q(sb.from('health_updates').select('*').order('created_at')),
-    q(sb.from('studio_links').select('*'))]);
+    q(sb.from('studio_links').select('*')),
+    q(sb.from('studio_staff').select('*'))]);
+  DB.staff=sf;
   DB.studios=mapStudios(st,pk);
   DB.users=pr.map(p=>({id:p.id,role:p.role,studioId:p.studio_id,name:p.name,surname:p.surname,idNumber:p.id_number||'',phone:p.phone||'',email:p.email,username:p.username,
     popiaAt:p.popia_at,waiverV:p.waiver_version,waiverAt:p.waiver_at,membership:{packId:p.pack_id,startedAt:p.member_since,noticeAt:p.notice_at,endsAt:p.ends_at},
     payPref:p.pay_pref,debitOrder:p.debit_order,health:hu.filter(h=>h.user_id===p.id).map(h=>({at:h.created_at,text:h.body,orig:h.is_original}))}));
   DB.links=ln;
   me=session?user(session.user.id)||null:null;lastFull=Date.now();
+  // a person can own one studio and coach at another: what they can do follows the studio they have selected
+  if(me&&me.role!=='attendee'){const row=myStaff().find(r=>r.studio_id===me.studioId&&r.status==='active');me.dbRole=me.role;
+    if(me.role!=='franchise'&&row)me.role=row.role}
   if(me&&!/^pending/.test(me.role)){try{const [an,ak]=await Promise.all([q(sb.from('announcements').select('*').order('created_at')),
       q(me.role==='franchise'?sb.from('announcement_acks').select('*'):sb.from('announcement_acks').select('*').eq('user_id',me.id))]);
     DB.ann=an;DB.acks=ak}catch(e){DB.ann=[];DB.acks=[]}}
@@ -222,9 +228,9 @@ async function loadLight(){
     const vw=monday(addDays(new Date(),weekOff*7));
     const [rows,al]=await Promise.all([q(sb.rpc('coach_roster',{p_from:dk(vw),p_to:dk(addDays(vw,6))})),
       q(sb.from('notifications').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(20))]);
-    DB.bookings=rows.map(b=>({id:b.id,userId:b.user_id,studioId:me.studioId,date:b.class_date,hour:b.start_min,status:'booked',attended:b.attended}));
+    DB.bookings=rows.map(b=>({id:b.id,userId:b.user_id,studioId:b.studio_id,date:b.class_date,hour:b.start_min,status:'booked',attended:b.attended}));
     DB.users=DB.users.filter(u=>!u.rosterOnly);
-    rows.forEach(b=>{if(!user(b.user_id))DB.users.push({id:b.user_id,rosterOnly:true,role:'attendee',studioId:b.visitor?null:me.studioId,name:b.name,surname:b.surname,phone:b.phone||'',
+    rows.forEach(b=>{if(!user(b.user_id))DB.users.push({id:b.user_id,rosterOnly:true,role:'attendee',studioId:b.visitor?null:b.studio_id,name:b.name,surname:b.surname,phone:b.phone||'',
       health:(b.health||[]).map(h=>({at:h.at,text:h.text,orig:h.orig})),membership:{}})});
     DB.payments=[];DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at}));
     DB.counts={};DB.countWeeks={};lastLight=Date.now();return}
@@ -514,8 +520,9 @@ async function regView(){
 // ---------- shell ----------
 const TABS={attendee:[['book','Book'],['mine','My bookings'],['profile','Profile']],owner:[['schedule','Schedule'],['members','Members'],['settings','Studio settings']],franchise:[['dash','Dashboard'],['studios','Studios']],coach:[['schedule','Classes']]};
 // the franchise owner also runs her own studio: admin tabs plus her studio's tabs
-const tabsFor=u=>u.role==='franchise'&&u.studioId?[['dash','Dashboard'],['studios','Studios'],['schedule','My studio'],['members','Members'],['settings','Settings']]:TABS[u.role];
-const runsStudio=u=>!!u&&!!u.studioId&&(u.role==='owner'||u.role==='franchise');
+const tabsFor=u=>u.role==='franchise'&&runsStudio(u)?[['dash','Dashboard'],['studios','Studios'],['schedule','My studio'],['members','Members'],['settings','Settings']]:TABS[u.role];
+const myStaff=()=>me?(DB.staff||[]).filter(r=>r.user_id===me.id):[];
+const runsStudio=u=>!!u&&!!u.studioId&&(u.role==='owner'||u.role==='franchise'&&myStaff().some(r=>r.studio_id===u.studioId&&r.role==='owner'&&r.status==='active'));
 function render(){
   if(gated())return gateView();
   if(!session)return loginView();
@@ -529,6 +536,7 @@ function render(){
   $('#tabs').hidden=false;
   $('#tabs').innerHTML=tabsFor(me).map(([k,l])=>`<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('');
   ({book:bookView,mine:mineView,profile:profileView,schedule:scheduleView,members:membersView,settings:settingsView,dash:dashView,studios:studiosView})[tab]();
+  if(me.role!=='attendee'&&!['dash','studios'].includes(tab))$('#view').insertAdjacentHTML('afterbegin',studioBar());
 }
 function pendingView(st){$('#tabs').hidden=true;
   if(st&&st.status==='active'||!st){$('#view').innerHTML=`<h2>${st?'Waiting for approval':'Not linked to a studio'}</h2><div class="card">${st?`<b>${esc(st.name)}</b> <span class="mute">${esc(st.town)}</span>
@@ -730,9 +738,33 @@ function coachesCard(st){const cs=coachesOf(st.id),pend=pendingCoachesOf(st.id);
   ${pend.map(u=>`<div class="att" style="border-color:#ffc04d"><div class="sp"><b>${esc(fullName(u))}</b> <span class="tag" style="color:#ffc04d">wants to coach</span><div class="mute">${esc(u.phone)} · ${esc(u.email)}${u.idNumber?' · ID '+esc(u.idNumber):''}</div></div><button class="sm" data-coapprove="${u.id}">Approve</button><button class="sm sec" data-codecline="${u.id}">Decline</button></div>`).join('')}
   ${cs.map(u=>`<div class="att"><div class="sp"><b>${esc(fullName(u))}</b><div class="mute">${esc(u.phone)} · ${esc(u.email)}</div></div>${waBtn(u.phone,`Hi ${u.name}, `,'WhatsApp')}<button class="sm sec" data-coremove="${u.id}">Remove</button></div>`).join('')||(pend.length?'':'<p class="mute">No coaches yet.</p>')}</div>`}
 document.addEventListener('click',e=>{if(!me||!runsStudio(me))return;
-  const a=e.target.closest('[data-coapprove]');if(a){const u=user(a.dataset.coapprove);act(async()=>{await q(sb.rpc('approve_coowner',{p_user:a.dataset.coapprove}))},`${u?u.name:'Co-owner'} approved`);return}
+  const a=e.target.closest('[data-coapprove]');if(a){const u=user(a.dataset.coapprove);act(async()=>{await q(sb.rpc('approve_staff',{p_studio:me.studioId,p_user:a.dataset.coapprove}))},`${u?u.name:'Request'} approved`);return}
   const d=e.target.closest('[data-codecline],[data-coremove]');if(d){const id=d.dataset.codecline||d.dataset.coremove,u=user(id),rm=!!d.dataset.coremove;
-    const co=u&&/coach/.test(u.role);ask(rm?`Remove ${fullName(u)} as ${co?'a coach':'an owner'} of this studio? They will lose access to the studio in the app.`:`Decline ${fullName(u)}'s request to become ${co?'a coach':'a co-owner'}?`,()=>act(async()=>{await q(sb.rpc('remove_coowner',{p_user:id}))},rm?(co?'Coach removed':'Owner removed'):'Request declined'))}});
+    const sr=staffRow(me.studioId,id),co=sr&&sr.role==='coach';ask(rm?`Remove ${fullName(u)} as ${co?'a coach':'an owner'} of this studio? They will lose access to the studio in the app.`:`Decline ${fullName(u)}'s request to become ${co?'a coach':'a co-owner'}?`,()=>act(async()=>{await q(sb.rpc('remove_staff',{p_studio:me.studioId,p_user:id}))},rm?(co?'Coach removed':'Owner removed'):'Request declined'))}});
+// ---- several studios per person ----
+function studioBar(){const act_=myStaff().filter(r=>r.status==='active'),pend=myStaff().filter(r=>r.status==='pending');
+  const lbl=r=>`${esc((studio(r.studio_id)||{}).name||'Studio')}${r.role==='coach'?' (coach)':''}`;
+  return `<div class="sbar">${act_.length>1?`<select id="swStudio" aria-label="Studio">${act_.map(r=>`<option value="${esc(r.studio_id)}" ${r.studio_id===me.studioId?'selected':''}>${lbl(r)}</option>`).join('')}</select>`:`<span class="sp mute">${act_[0]?lbl(act_[0]):''}</span>`}
+  <button class="sm sec" data-addstudio>+ Studio</button></div>${pend.length?`<p class="mute" style="margin:-.3rem 0 .6rem">Waiting for approval: ${pend.map(r=>lbl(r)).join(', ')}</p>`:''}`}
+document.addEventListener('change',e=>{if(e.target.id!=='swStudio')return;const sid=e.target.value;
+  act(async()=>{await q(sb.rpc('switch_studio',{p_studio:sid}))}).then(ok=>{if(ok){selDay=dk(new Date());weekOff=0;tab=null;TT=null;render();toast('Switched to '+((studio(sid)||{}).name||'studio'))}})});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-addstudio]');if(!b||!me)return;
+  const canAdd=me.dbRole!=='coach'&&me.dbRole!=='pending_coach'||myStaff().some(r=>r.role==='owner'&&r.status==='active');
+  const mine=new Set(myStaff().map(r=>r.studio_id)),others=activeStudios().filter(s=>!mine.has(s.id));
+  modal(`<h3>Add or join a studio</h3><p class="mute" style="margin-top:0">Use the same login for all your studios. Switch between them at the top of the screen.</p>
+  ${canAdd?`<details class="ann" open><summary><b>Register another studio I own</b></summary>
+  <label for="asn">Studio name</label><input id="asn"><label for="ast">Town or suburb</label><input id="ast"><label for="asa">Physical address</label><textarea id="asa" rows="2"></textarea>
+  <label for="asp">Studio contact number</label><input id="asp" type="tel"><label for="asc">Spots per class</label><input id="asc" type="number" min="1" max="150" value="10">
+  <button id="asGo" style="width:100%;margin-top:.7rem">Add studio</button></details>`:''}
+  <details class="ann" ${canAdd?'':'open'}><summary><b>Join an existing studio</b></summary>
+  ${others.length?`<label for="jsS">Studio</label><select id="jsS">${others.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select>
+  <label for="jsR">As</label><select id="jsR"><option value="owner">Co-owner</option><option value="coach">Coach</option></select>
+  <p class="mute">One of the studio's owners approves you.</p><button id="jsGo" style="width:100%">Send request</button>`:'<p class="mute">There are no other studios to join.</p>'}</details>
+  <button class="sec" style="width:100%;margin-top:.8rem" data-a="close">Cancel</button>`);
+  const ag=$('#asGo');if(ag)ag.onclick=()=>{const v=id=>$(id).value.trim();if(!v('#asn')||!v('#ast'))return toast('Enter the studio name and town');
+    closeModal();act(async()=>{await q(sb.rpc('add_studio',{p_name:v('#asn'),p_town:v('#ast'),p_address:v('#asa'),p_phone:v('#asp'),p_spots:Math.max(1,Math.min(150,+v('#asc')||10))}))},'Studio added. Set its class times, packs and prices in Studio settings.').then(ok=>{if(ok){tab='settings';selDay=dk(new Date());weekOff=0;TT=null;render()}})};
+  const jg=$('#jsGo');if(jg)jg.onclick=()=>{const sid=$('#jsS').value,role=$('#jsR').value;closeModal();
+    act(async()=>{await q(sb.rpc('join_studio',{p_studio:sid,p_role:role}))},'Request sent. You will be notified when an owner approves it.')}});
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id&&s.status==='active');
   const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
@@ -786,10 +818,10 @@ function report(st,ws){
   r.takings=r.card+r.eft+r.cash;r.fill=r.spots?Math.round(r.booked/r.spots*100):0;return r;
 }
 const activeStudios=()=>DB.studios.filter(s=>s.status==='active');
-const ownersOf=sid=>DB.users.filter(u=>u.studioId===sid&&(u.role==='owner'||u.role==='franchise')).sort((a,b)=>a.name.localeCompare(b.name));
-const pendingOwnersOf=sid=>DB.users.filter(u=>u.studioId===sid&&u.role==='pending_owner');
-const coachesOf=sid=>DB.users.filter(u=>u.studioId===sid&&u.role==='coach').sort((a,b)=>a.name.localeCompare(b.name));
-const pendingCoachesOf=sid=>DB.users.filter(u=>u.studioId===sid&&u.role==='pending_coach');
+const staffOf=(sid,role,status)=>(DB.staff||[]).filter(r=>r.studio_id===sid&&r.role===role&&r.status===status).map(r=>user(r.user_id)).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name));
+const ownersOf=sid=>staffOf(sid,'owner','active'),pendingOwnersOf=sid=>staffOf(sid,'owner','pending');
+const coachesOf=sid=>staffOf(sid,'coach','active'),pendingCoachesOf=sid=>staffOf(sid,'coach','pending');
+const staffRow=(sid,uid)=>(DB.staff||[]).find(r=>r.studio_id===sid&&r.user_id===uid);
 function dashView(){
   const act_=activeStudios();if(dashStudio!=='all'&&!studio(dashStudio))dashStudio='all';
   const ws=monday(addDays(new Date(),dashWeek*7)),list=dashStudio==='all'?act_:[studio(dashStudio)];
