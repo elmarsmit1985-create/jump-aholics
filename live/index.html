@@ -49,7 +49,8 @@ nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.35rem;margin:.6rem 0 1rem}
 .day{background:var(--card);border:2px solid transparent;border-radius:10px;padding:.45rem .1rem;text-align:center;color:var(--ink);min-height:58px;font-weight:500}
 .day b{display:block;font-size:1.15rem}.day small{font-size:.68rem;color:var(--mute)}
-.day.on{border-color:var(--or)}.day.today{box-shadow:inset 0 0 0 1px var(--cy)}.day.closed{opacity:.4}
+.day.on{border-color:var(--or)}.day.today{box-shadow:inset 0 0 0 1px var(--cy)}.day.closed{opacity:.4}.day.hol{opacity:1;background:linear-gradient(180deg,rgba(245,10,180,.22),var(--card))}.day small.ph{color:var(--or);font-weight:700;font-size:.6rem}
+.card.hol{border-color:var(--or);padding:.6rem .9rem;color:var(--ink)}.card.hol b{color:var(--or)}
 .slot{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.75rem .9rem}
 .slot .t{font-weight:700;color:var(--cy);min-width:6.5rem}
 .bar{height:6px;border-radius:3px;background:#2a2d55;overflow:hidden;margin-top:.3rem}.bar i{display:block;height:100%;background:var(--or)}
@@ -521,11 +522,23 @@ function waitView(){$('#tabs').hidden=true;$('#view').innerHTML=`<h2>Account wai
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;openMember=null;render();scrollTo(0,0)}});
 $('#logoutBtn').onclick=async()=>{await sb.auth.signOut()};
 
+// ---- South African public holidays (Public Holidays Act 36 of 1994): fixed days, Easter-based days,
+// and a holiday on a Sunday moves to the Monday. Add once-off declared days (e.g. election days) to SA_EXTRA as 'YYYY-MM-DD':'Name'.
+const SA_EXTRA={};
+const SA_FIXED=[[1,1,"New Year's Day"],[3,21,'Human Rights Day'],[4,27,'Freedom Day'],[5,1,"Workers' Day"],[6,16,'Youth Day'],[8,9,"National Women's Day"],[9,24,'Heritage Day'],[12,16,'Day of Reconciliation'],[12,25,'Christmas Day'],[12,26,'Day of Goodwill']];
+const _hol={};
+function easter(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;return new Date(y,mo-1,da)}
+function holidaysOf(y){if(_hol[y])return _hol[y];const o={};
+  SA_FIXED.forEach(([mo,da,n])=>{const d=new Date(y,mo-1,da);o[dk(d)]=n;if(d.getDay()===0){let x=addDays(d,1);while(o[dk(x)])x=addDays(x,1);o[dk(x)]=n+' (observed)'}});
+  const ea=easter(y);o[dk(addDays(ea,-2))]='Good Friday';o[dk(addDays(ea,1))]='Family Day';
+  Object.entries(SA_EXTRA).forEach(([k,n])=>{if(k.startsWith(y+'-'))o[k]=n});return _hol[y]=o}
+const holidayOf=d=>holidaysOf(d.getFullYear())[dk(d)]||'';
+const holidayNote=d=>{const h=holidayOf(d);return h?`<div class="card hol"><b>Public holiday</b> · ${esc(h)}</div>`:''};
 function weekStrip(st){
   const m=monday(addDays(new Date(),weekOff*7));const today=dk(new Date());
   return `<div class="row"><button class="sec sm" data-wk="-1" aria-label="Previous week">‹</button><b class="sp" style="text-align:center">${fmtD(m)} – ${fmtD(addDays(m,6))}</b><button class="sec sm" data-wk="1" aria-label="Next week">›</button></div>
-  <div class="days">${[0,1,2,3,4,5,6].map(i=>{const d=addDays(m,i),k=dk(d);const closed=st&&!timesFor(st,d).length;
-    return `<button class="day ${k===selDay?'on':''} ${k===today?'today':''} ${closed?'closed':''}" data-day="${k}"><small>${DAYN[d.getDay()]}</small><b>${d.getDate()}</b>${closed?'<small>closed</small>':''}</button>`}).join('')}</div>`;
+  <div class="days">${[0,1,2,3,4,5,6].map(i=>{const d=addDays(m,i),k=dk(d);const closed=st&&!timesFor(st,d).length,hol=holidayOf(d);
+    return `<button class="day ${k===selDay?'on':''} ${k===today?'today':''} ${closed?'closed':''} ${hol?'hol':''}" data-day="${k}" ${hol?`title="${esc(hol)}"`:''}><small>${DAYN[d.getDay()]}</small><b>${d.getDate()}</b>${hol?'<small class="ph">holiday</small>':closed?'<small>closed</small>':''}</button>`}).join('')}</div>`;
 }
 document.addEventListener('click',e=>{const w=e.target.closest('[data-wk]');if(w){weekOff+=+w.dataset.wk;selDay=dk(addDays(monday(addDays(new Date(),weekOff*7)),weekOff===0?((new Date().getDay()+6)%7):0));render();reloadWeek();return}
   const d=e.target.closest('[data-day]');if(d){selDay=d.dataset.day;render()}});
@@ -554,7 +567,7 @@ function bookView(){
   html+=pk?`<p class="mute">${esc(pk.name)} · ${used} of ${pk.classes<99?pk.classes:'unlimited'} classes used this ${pk.period}. Cancel at least 2 hours before class.</p>`
     :`<div class="card" style="border-color:#ffc04d"><b class="warn">No membership pack yet</b><p class="mute" style="margin:.3rem 0 0">Choose a pack under Profile, or ask your studio owner to set one up, before you can book.</p></div>`;
   if(pk&&!isPaid(me,new Date()))html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">Payment outstanding</b> <span class="mute">· ${R(pk.price)} for this ${pk.period}</span>${payBlock(me)}</div>`;
-  html+=`<h3>${fmtD(d)} · ${esc(st.name)}</h3>`;
+  html+=`<h3>${fmtD(d)} · ${esc(st.name)}</h3>`+holidayNote(d);
   if(!timesFor(st,d).length)html+=`<div class="card mute">No classes on ${DAYN[d.getDay()]}s at this studio.</div>`;
   else html+=timesFor(st,d).map(h=>{
     const n=slotCount(st.id,selDay,h),mine=slotBk(st.id,selDay,h).find(b=>b.userId===me.id),left=Math.max(0,st.spots-n),start=startOf(selDay,h);
@@ -625,7 +638,7 @@ function scheduleView(){
   const coach=me.role==='coach';
   let html=installCard()+`<h2>${esc(st.name)} ${coach?'classes':'schedule'}</h2>`+(coach?notesCard(3)+'<p class="mute" style="margin-top:0">Live class lists. Tap Present or Absent once a class has started. ⚠ shows a member\'s health notes.</p>':pushNudge()+notesCard(5));
   if(!coach&&!st.packs.length)html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">Set up your packs</b><p class="mute" style="margin:.3rem 0 0">Add your weekly and monthly packs and prices under Studio settings, so members can choose one and book.</p></div>`;
-  html+=weekStrip(st)+`<h3>${fmtD(d)}</h3>`;
+  html+=weekStrip(st)+`<h3>${fmtD(d)}</h3>`+holidayNote(d);
   if(!timesFor(st,d).length)html+=`<div class="card mute">No classes on ${DAYN[d.getDay()]}s.${coach?'':' Add class times under Studio settings.'}</div>`;
   else html+=timesFor(st,d).map(h=>{const bk=slotBk(st.id,selDay,h);const started=startOf(selDay,h)<=now;
     return `<div class="card"><div class="row"><span class="t" style="font-weight:700;color:var(--cy)">${slotLbl(h)}</span><span class="sp mute">${bk.length}/${st.spots} booked</span></div><div class="bar"><i style="width:${Math.min(100,bk.length/st.spots*100)}%"></i></div>
