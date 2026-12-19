@@ -70,9 +70,10 @@ nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 .hist{border-left:3px solid var(--line);padding:.3rem 0 .3rem .7rem;margin:.4rem 0}.hist.orig{border-color:var(--cy)}
 </style>
 <style>
-.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.5rem}
+.roles{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.4rem}
+.roles .role{padding:.55rem .6rem;font-size:.88rem;gap:.1rem}.roles .role .mute{font-size:.74rem;line-height:1.25}
 .role{display:flex;flex-direction:column;gap:.15rem;margin:0;padding:.75rem .9rem;border:1.5px solid var(--line);border-radius:12px;background:#14152a;color:var(--ink);cursor:pointer;font-size:.95rem}
-.role input{position:absolute;opacity:0;pointer-events:none}
+.role{position:relative}.role input{position:absolute;opacity:0;pointer-events:none;width:0;height:0;margin:0;left:0;top:0}
 .role.on{border-color:var(--or);box-shadow:inset 0 0 0 1px var(--or)}
 .role:focus-within{outline:3px solid var(--cy);outline-offset:2px}
 </style>
@@ -393,7 +394,7 @@ async function regView(){
   $('#hdr').hidden=true;$('#tabs').hidden=true;
   $('#view').innerHTML=`<div class="login"><p class="mute" style="text-align:center">Loading…</p></div>`;
   let studios=[];try{studios=await loadStudiosForSignup()}catch(e){showErr(e)}
-  const roles=[['attendee','Attendee','I want to book classes'],['owner','Studio owner','I run a Jump-Aholics studio'],['coach','Coach','I coach classes at a studio']];
+  const roles=[['attendee','Attendee','I want to book classes'],['owner','Studio owner','I run a studio'],['coach','Coach','I coach classes']];
   $('#view').innerHTML=`<div class="login" style="max-width:540px"><h2 style="color:var(--or)">Join Jump-Aholics</h2>
   <form id="rf" class="card" novalidate>
   <label>I am registering as</label>
