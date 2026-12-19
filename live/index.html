@@ -14,12 +14,12 @@
 <meta name="apple-mobile-web-app-title" content="Jump-Aholics">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
-:root{color-scheme:dark;--bg:#151629;--card:#1f2140;--line:#2f3260;--ink:#f3f3f7;--mute:#9aa0c3;--or:#ff6b35;--cy:#2fd3f0;--ok:#3ccf7d;--bad:#ff5a5a}
+:root{color-scheme:dark;--bg:#151629;--card:#1f2140;--line:#2f3260;--ink:#f3f3f7;--mute:#9aa0c3;--or:#f50ab4;--btn:#d10a99;--cy:#2fd3f0;--ok:#3ccf7d;--bad:#ff5a5a}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
 h1,h2,h3{margin:0 0 .6rem;line-height:1.15}h2{font-size:1.35rem}h3{font-size:1.05rem}
 button,input,select,textarea{font:inherit;font-size:16px}
-button{cursor:pointer;border:0;border-radius:10px;padding:.65rem 1rem;min-height:44px;background:var(--or);color:#fff;font-weight:600}
+button{cursor:pointer;border:0;border-radius:10px;padding:.65rem 1rem;min-height:44px;background:var(--btn);color:#fff;font-weight:600}
 button.sec{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
 button.sm{min-height:36px;padding:.35rem .7rem;font-size:.9rem}
 button:disabled{background:#33365a;color:var(--mute);cursor:not-allowed;border:0}
@@ -39,9 +39,9 @@ table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{padding:.45rem .
 <style>
 header{position:sticky;top:0;z-index:10;background:#1b1c36;border-bottom:1px solid var(--line);padding:.6rem 1rem}
 header img{width:42px;height:42px;border-radius:50%}
-.trial{background:#2a1a12;color:#ffcfb8;font-size:.85rem;padding:.45rem 1rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.trial{background:#2a1a12;color:#ffc2ec;font-size:.85rem;padding:.45rem 1rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
 .trial select{width:auto;padding:.3rem .5rem;font-size:.85rem;background:#1b1c36}
-.trial button{min-height:32px;padding:.2rem .6rem;font-size:.8rem;background:transparent;border:1px solid #ffcfb8;color:#ffcfb8}
+.trial button{min-height:32px;padding:.2rem .6rem;font-size:.8rem;background:transparent;border:1px solid #ffc2ec;color:#ffc2ec}
 main{max-width:860px;margin:0 auto;padding:1rem 1rem 6rem}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#1b1c36;border-top:1px solid var(--line);z-index:10}
 nav button{flex:1;background:none;color:var(--mute);border-radius:0;font-weight:500;font-size:.85rem}
@@ -66,7 +66,7 @@ nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:1rem;z-index:40}
 .modal .card{max-width:480px;width:100%;max-height:90vh;overflow-y:auto}
 .login{max-width:420px;margin:1.5rem auto}
-.login .logo{display:block;width:140px;height:140px;border-radius:50%;margin:0 auto 1rem;box-shadow:0 10px 40px rgba(255,107,53,.25)}
+.login .logo{display:block;width:140px;height:140px;border-radius:50%;margin:0 auto 1rem;box-shadow:0 10px 40px rgba(245,10,180,.3)}
 .hist{border-left:3px solid var(--line);padding:.3rem 0 .3rem .7rem;margin:.4rem 0}.hist.orig{border-color:var(--cy)}
 </style>
 <style>
