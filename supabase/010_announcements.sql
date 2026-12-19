@@ -1,0 +1,5 @@
+-- Applied as migration "announcements_with_acceptance" (see Supabase migration history):
+-- public.announcements(id,title,body,audience all|attendee|owner|coach,created_at), public.announcement_acks(announcement_id,user_id,accepted_at)
+-- RLS: read own-audience announcements; insert only your own acceptance; franchise reads all acceptances.
+-- Trigger private.on_announcement sends a phone notification to everyone in the audience.
+-- To send one:  insert into public.announcements (title, body, audience) values ('Title', 'Text', 'all');
