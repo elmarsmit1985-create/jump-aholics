@@ -230,6 +230,7 @@ function friendly(e){const m=(e&&(e.message||e.error_description))||String(e);
   if(/Email not confirmed/i.test(m))return 'Please confirm your email address first — check your inbox for the link.';
   if(/already registered|already been registered/i.test(m))return 'That email address is already registered. Try signing in instead.';
   if(/duplicate key.*id_number/i.test(m))return 'An account with this ID number already exists.';
+  if(/Database error saving new user/i.test(m))return 'We couldn\'t create this account. The ID number may already be registered. If you already have an account, sign in or use Forgot password.';
   if(/rate limit/i.test(m))return 'Too many attempts. Please wait a few minutes and try again.';
   if(/Failed to fetch|NetworkError/i.test(m))return 'No internet connection. Please try again.';
   if(/Registration failed|permission denied|NotAllowedError/i.test(m))return 'Notifications are blocked for this app. Allow them in your phone\'s settings, then try again.';
