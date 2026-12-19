@@ -316,7 +316,7 @@ const classTxt=(date,m)=>`${hm(m)} class on ${fmtD(parseDk(date))}`;
 const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-let pushOn=false;
+let pushOn=false,pushChecked=false;
 async function checkPush(){try{if(!pushSupported()||Notification.permission!=='granted')return pushOn=false;const r=await navigator.serviceWorker.ready;pushOn=!!(await r.pushManager.getSubscription())}catch(e){pushOn=false}return pushOn}
 function b64u(s){const p='='.repeat((4-s.length%4)%4);const b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))}
 async function enablePush(){
@@ -333,6 +333,20 @@ async function enablePush(){
 }
 async function disablePush(){try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();
   if(sub){await sb.from('push_subscriptions').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe()}pushOn=false;toast('Notifications turned off for this phone');render()}catch(e){showErr(e)}}
+// notifications are a required step: the app opens once they are on for this device
+function pushGateView(){$('#tabs').hidden=true;const denied=typeof Notification!=='undefined'&&Notification.permission==='denied';
+  const why={attendee:'class reminders, cancellations and messages from your studio',demo:'your demo class reminder and any change to it',owner:'bookings, cancellations, payments and new members',franchise:'new studios and updates from your studios',coach:'changes to your classes',pending_owner:'the moment your request is approved',pending_coach:'the moment your request is approved'}[me.role]||'important updates';
+  $('#view').innerHTML=`<div class="login" style="max-width:520px"><div class="card" style="border-color:var(--or);text-align:center">
+  <div style="font-size:2.6rem;line-height:1">🔔</div><h2 style="margin:.4rem 0">Turn on notifications</h2>
+  <p class="mute">Jump-Aholics uses notifications for ${why}. Please allow them to continue.</p>
+  ${denied?`<div class="card" style="text-align:left;margin:.8rem 0"><b>Notifications are blocked on this device.</b> Turn them on in your phone's settings, then come back:
+  <ol style="margin:.5rem 0 0;padding-left:1.2rem;line-height:1.55">${isIOS?'<li>Open <b>Settings</b> → <b>Notifications</b></li><li>Tap <b>Jump-Aholics</b></li><li>Switch on <b>Allow Notifications</b></li>'
+    :'<li>Press and hold the <b>Jump-Aholics</b> icon on your home screen</li><li>Tap <b>App info</b> (ⓘ) → <b>Notifications</b></li><li>Switch notifications <b>on</b></li><li>In a browser instead: tap the icon left of the address → <b>Permissions</b> → <b>Notifications</b> → Allow</li>'}</ol></div>
+  <button id="pgCheck" style="width:100%">I've turned them on, continue</button>`
+  :`<button id="pgOn" style="width:100%;margin-top:.4rem">Turn on notifications</button><p class="mute" style="font-size:.82rem;margin:.6rem 0 0">Your phone will ask. Tap <b>Allow</b>.</p>`}
+  </div></div>`;
+  const on=$('#pgOn');if(on)on.onclick=async()=>{on.disabled=true;on.textContent='Waiting for your phone…';await enablePush();await checkPush();render()};
+  const ck=$('#pgCheck');if(ck)ck.onclick=async()=>{if(Notification.permission==='granted')await enablePush();await checkPush();if(!pushOn)toast('Still blocked. Follow the steps above, then try again.');render()}}
 function pushCard(){
   if(pushOn)return `<div class="card"><h3>Phone notifications</h3><p class="mute" style="margin-top:0">On for this phone. ${me.role==='attendee'?'You get class reminders, cancellations and payment receipts.':'You get bookings, cancellations, health updates and a summary of tomorrow\'s classes every evening.'}</p><button class="sec sm" data-push="off">Turn off on this phone</button></div>`;
   return `<div class="card" style="border-color:var(--cy)"><h3>Turn on phone notifications</h3><p class="mute" style="margin-top:0">${me.role==='attendee'?'Get reminders before your classes, and a message if a class is cancelled.':'Get a message when members book or cancel, and a summary of tomorrow\'s classes every evening.'}${isIOS&&!standalone()?' On iPhone, first add the app to your Home Screen.':''}</p><button data-push="on">Turn on notifications</button></div>`}
@@ -569,6 +583,7 @@ function render(){
   $('#hdr').hidden=false;$('#hlogo').src=LOGO;
   const st=me.studioId?studio(me.studioId):null;
   $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Co-owner (pending)',coach:'Coach',pending_coach:'Coach (pending)',demo:'Demo visitor',attendee:'Member'}[me.role]}${st?' · '+st.name:''}`;
+  if(pushChecked&&!pushOn&&pushSupported())return pushGateView();
   if(me.role==='pending_owner'||me.role==='pending_coach')return pendingView(st);
   if(me.role==='attendee'&&!me.studioId)return waitView();
   if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash',coach:'schedule',demo:'book'}[me.role];
@@ -942,12 +957,12 @@ async function onAuth(ev,s){
       const {error}=await sb.auth.updateUser({password:a});if(error)return $('#nperr').textContent=friendly(error);closeModal();toast('Password changed')};}
   const was=session&&session.user.id;session=s;
   if(!s){me=null;DB={studios:[],users:[],bookings:[],payments:[],links:[],alerts:[],counts:{},countWeeks:{}};tab=null;closeModal();return loginView()}
-  if(was!==s.user.id||ev==='SIGNED_IN'||ev==='INITIAL_SESSION'){render();await checkPush();await refresh(true)}
+  if(was!==s.user.id||ev==='SIGNED_IN'||ev==='INITIAL_SESSION'){render();await checkPush();pushChecked=true;await refresh(true)}
 }
 // refresh only while the app is on screen: every 30 s, or every 5 min for the franchise dashboard
 setInterval(()=>{const f=document.activeElement;if(!session||!me||document.hidden||$('#modal').style.display==='flex'||(f&&/INPUT|TEXTAREA|SELECT/.test(f.tagName)))return;
   if(Date.now()-lastLight>=(me.role==='franchise'?5*60e3:30e3)-1000)refresh(false)},30000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&session&&me&&Date.now()-lastLight>60e3)refresh(false)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&session&&me&&!pushOn&&pushChecked)checkPush().then(()=>{if(pushOn)render()});if(!document.hidden&&session&&me&&Date.now()-lastLight>60e3)refresh(false)});
 
 }
 </script>
