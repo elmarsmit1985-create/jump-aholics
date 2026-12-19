@@ -21,6 +21,7 @@ h1,h2,h3{margin:0 0 .6rem;line-height:1.15}h2{font-size:1.35rem}h3{font-size:1.0
 button,input,select,textarea{font:inherit;font-size:16px}
 button{cursor:pointer;border:0;border-radius:10px;padding:.65rem 1rem;min-height:44px;background:var(--btn);color:#fff;font-weight:600}
 button.sec{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
+button.demo-btn{background:transparent;border:1.5px solid var(--or);color:var(--or)}
 button.sm{min-height:36px;padding:.35rem .7rem;font-size:.9rem}
 button:disabled{background:#33365a;color:var(--mute);cursor:not-allowed;border:0}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--cy);outline-offset:2px}
@@ -195,7 +196,7 @@ const mapStudios=(st,pk)=>st.map(s=>({id:s.id,name:s.name,town:s.town||'',ownerI
     packs:pk.filter(p=>p.studio_id===s.id).map(p=>({id:p.id,name:p.name,period:p.period,classes:p.classes,price:+p.price}))}));
 // Each studio is kept separate: an owner only downloads the members (with their health notes and waivers)
 // of the studio they have selected, plus that studio's staff and visitors booked into its classes.
-const mapUser=(p,hu)=>({id:p.id,role:p.role,studioId:p.studio_id,name:p.name,surname:p.surname,idNumber:p.id_number||'',phone:p.phone||'',email:p.email,username:p.username,
+const mapUser=(p,hu)=>({createdAt:p.created_at,id:p.id,role:p.role,studioId:p.studio_id,name:p.name,surname:p.surname,idNumber:p.id_number||'',phone:p.phone||'',email:p.email,username:p.username,
     popiaAt:p.popia_at,waiverV:p.waiver_version,waiverAt:p.waiver_at,membership:{packId:p.pack_id,startedAt:p.member_since,noticeAt:p.notice_at,endsAt:p.ends_at},
     payPref:p.pay_pref,debitOrder:p.debit_order,health:hu.filter(h=>h.user_id===p.id).map(h=>({at:h.created_at,text:h.body,orig:h.is_original}))});
 async function loadFull(){
@@ -217,6 +218,7 @@ async function loadFull(){
   const keep=new Set(pr.map(p=>p.id));
   DB.users=pr.map(p=>mapUser(p,hu.filter(h=>keep.has(h.user_id))));
   DB.links=ln;
+  DB.waivers=o&&(o.role==='franchise'||ownerHere)?await q(o.role==='franchise'?sb.from('waiver_records').select('*').order('created_at',{ascending:false}):sb.from('waiver_records').select('*').eq('studio_id',sid).order('created_at',{ascending:false})).catch(()=>[]):[];
   me=session?user(session.user.id)||null:null;lastFull=Date.now();
   // a person can own one studio and coach at another: what they can do follows the studio they have selected
   if(me&&me.role!=='attendee'){const row=myStaff().find(r=>r.studio_id===me.studioId&&r.status==='active');me.dbRole=me.role;
@@ -417,12 +419,13 @@ function loginView(msg){
   <label class="chk remember"><input type="checkbox" id="lrem" ${remembered()?'checked':''}><span>Remember me on this device</span></label>
   <div class="err" id="lerr"></div><button id="lbtn" style="width:100%;margin-top:1rem">Sign in</button>
   <p style="text-align:center;margin:.8rem 0 0"><a href="#" id="forgot" style="color:var(--cy)">Forgot password?</a></p></form>
-  <div class="card" style="text-align:center"><p class="mute" style="margin-top:0">New attendee or studio owner?</p><button class="sec" id="toReg" style="width:100%">Create account</button></div></div>`;
+  <div class="card" style="text-align:center"><p class="mute" style="margin-top:0">New attendee, studio owner or coach?</p><button class="sec" id="toReg" style="width:100%">Create account</button>
+  <button class="demo-btn" id="toDemo" style="width:100%;margin-top:.6rem">Demo class</button><p class="mute" style="margin:.45rem 0 0;font-size:.82rem">Try one class before you join. No membership needed.</p></div></div>`;
   $('#lf').onsubmit=async e=>{e.preventDefault();const b=$('#lbtn');b.disabled=true;b.textContent='Signing in…';
     const rem=$('#lrem').checked;try{localStorage.setItem('ja_remember',rem?'1':'0');if(rem)localStorage.setItem('ja_email',$('#lu').value.trim().toLowerCase());else localStorage.removeItem('ja_email')}catch(x){}
     const {error}=await sb.auth.signInWithPassword({email:$('#lu').value.trim().toLowerCase(),password:$('#lp').value});
     if(error){$('#lerr').textContent=friendly(error);b.disabled=false;b.textContent='Sign in'}};
-  $('#toReg').onclick=()=>regView();
+  $('#toReg').onclick=()=>{regRole='attendee';regView()};$('#toDemo').onclick=()=>{regRole='demo';regView()};
   $('#forgot').onclick=e=>{e.preventDefault();modal(`<h3>Reset password</h3><p class="mute">Enter the email address you registered with. We'll send you a link to choose a new password.</p><label for="fe">Email address</label><input id="fe" type="email" value="${esc($('#lu').value)}"><div class="row" style="margin-top:1rem"><button class="sec sp" data-a="close">Cancel</button><button class="sp" id="fsend">Send reset link</button></div>`);
     $('#fsend').onclick=async()=>{const em=$('#fe').value.trim();if(!/^\S+@\S+\.\S+$/.test(em))return toast('Please enter your email address');
       const {error}=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});closeModal();
@@ -438,20 +441,23 @@ async function regView(){
   $('#view').innerHTML=`<div class="login"><p class="mute" style="text-align:center">Loading…</p></div>`;
   let studios=[];try{studios=await loadStudiosForSignup()}catch(e){showErr(e)}
   const roles=[['attendee','Attendee','I want to book classes'],['owner','Studio owner','I run a studio'],['coach','Coach','I coach classes']];
-  $('#view').innerHTML=`<div class="login" style="max-width:540px"><h2 style="color:var(--or)">Join Jump-Aholics</h2>
+  const demo=regRole==='demo';
+  $('#view').innerHTML=`<div class="login" style="max-width:540px"><h2 style="color:var(--or)">${demo?'Book a demo class':'Join Jump-Aholics'}</h2>
+  ${demo?`<div class="card" style="border-color:var(--or)"><b>Try one class before you join</b><p class="mute" style="margin:.35rem 0 0">Sign up, then book one class at the studio you choose. For your safety, the health declaration and liability waiver are required, just like for members.</p>
+  <p class="mute" style="margin:.35rem 0 0">If you don't join as a member within 12 hours (or within 12 hours after your demo class), your demo account is removed automatically. Your signed waiver and health declaration are kept by SA Jump-Aholics as a safety record.</p></div>`:''}
   <form id="rf" class="card" novalidate>
-  <label>I am registering as</label>
-  <div class="roles">${roles.map(([k,l,d])=>`<label class="role ${regRole===k?'on':''}"><input type="radio" name="rrole" value="${k}" ${regRole===k?'checked':''}><b>${l}</b><span class="mute">${d}</span></label>`).join('')}</div>
-  <h3 style="margin-top:1rem">Your details</h3>
+  ${demo?'':`<label>I am registering as</label>
+  <div class="roles">${roles.map(([k,l,d])=>`<label class="role ${regRole===k?'on':''}"><input type="radio" name="rrole" value="${k}" ${regRole===k?'checked':''}><b>${l}</b><span class="mute">${d}</span></label>`).join('')}</div>`}
+  <h3 style="margin-top:${demo?'0':'1rem'}">Your details</h3>
   <div class="row"><div class="sp"><label for="rn">Name</label><input id="rn" autocomplete="given-name"></div><div class="sp"><label for="rs">Surname</label><input id="rs" autocomplete="family-name"></div></div>
   ${regRole!=='franchise'?`<label for="rid">SA ID number</label><input id="rid" inputmode="numeric" maxlength="13" placeholder="13 digits">`:''}
   <label for="rph">Contact number (WhatsApp)</label><input id="rph" type="tel" placeholder="082 123 4567" autocomplete="tel">
   <label for="rem">Email address</label><input id="rem" type="email" autocomplete="email">
   <div class="row"><div class="sp"><label for="rpw">Password</label><input id="rpw" type="password" autocomplete="new-password"></div><div class="sp"><label for="rpw2">Confirm password</label><input id="rpw2" type="password" autocomplete="new-password"></div></div>
-  ${regRole==='attendee'?`
-  <label for="rst">Home studio</label>${studios.length?`<select id="rst">${studios.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select>`:`<div class="card mute" style="margin:0">No studios are open for registration yet. Please check again soon.</div>`}
-  <label for="rpk">Membership pack</label><select id="rpk"></select>
-  <label class="chk"><input type="checkbox" id="rmem"><span>${esc(MEMBERSHIP_CLAUSE)}</span></label>
+  ${regRole==='attendee'||demo?`
+  <label for="rst">${demo?'Studio for your demo class':'Home studio'}</label>${studios.length?`<select id="rst">${studios.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select>`:`<div class="card mute" style="margin:0">No studios are open for registration yet. Please check again soon.</div>`}
+  ${demo?'':`<label for="rpk">Membership pack</label><select id="rpk"></select>
+  <label class="chk"><input type="checkbox" id="rmem"><span>${esc(MEMBERSHIP_CLAUSE)}</span></label>`}
   <label for="rh">Health conditions or injuries</label>
   <textarea id="rh" rows="3" placeholder="List any health conditions, injuries, pregnancy, medication or physical limitations your studio owner should know about. Write 'None' if not applicable."></textarea>
   <p class="mute" style="margin:.3rem 0 0">This declaration is locked once you register. Later changes are added as dated health updates from your profile.</p>
@@ -483,11 +489,11 @@ async function regView(){
   <label class="chk"><input type="checkbox" id="rpop"><span>I consent to SA Jump-Aholics processing my personal information and my studio's details under POPIA.</span></label>
   <label class="chk"><input type="checkbox" id="rown"><span>${esc(OWNER_CLAUSE)}</span></label>`:''}
     <div class="err" id="rerr"></div>
-  <button id="rbtn" style="width:100%;margin-top:.8rem">Create account</button></form>
+  <button id="rbtn" style="width:100%;margin-top:.8rem">${demo?'Sign up for a demo class':'Create account'}</button></form>
   <button class="sec" id="toLogin" style="width:100%">I already have an account</button></div>`;
   $$('[name=rrole]').forEach(r=>r.onchange=()=>{regRole=r.value;regView()});
   $$('[name=rown]').forEach(r=>r.onchange=()=>{regOwn=r.value;regView()});
-  const fillPk=()=>{const s=studios.find(x=>x.id===$('#rst').value);$('#rpk').innerHTML=s&&s.packs.length?s.packs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${R(p.price)} per ${p.period}</option>`).join(''):`<option value="">Your studio owner will set up your pack</option>`};
+  const fillPk=()=>{if(!$('#rpk'))return;const s=studios.find(x=>x.id===$('#rst').value);$('#rpk').innerHTML=s&&s.packs.length?s.packs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${R(p.price)} per ${p.period}</option>`).join(''):`<option value="">Your studio owner will set up your pack</option>`};
   if($('#rst')){fillPk();$('#rst').onchange=fillPk}else if($('#rpk'))$('#rpk').innerHTML='<option value="">—</option>';
   $('#toLogin').onclick=()=>loginView();
   $('#rf').onsubmit=async e=>{e.preventDefault();const v=id=>{const el=$(id);return el?el.value.trim():''};const err=m=>{$('#rerr').textContent=m;$('#rerr').scrollIntoView({block:'center'})};
@@ -499,7 +505,13 @@ async function regView(){
     if($('#rpw').value.length<8)return err('Password must be at least 8 characters.');
     if($('#rpw').value!==$('#rpw2').value)return err('Passwords do not match.');
     const t=new Date().toISOString();let data={signup_as:regRole,name:v('#rn'),surname:v('#rs'),phone:ph};
-    if(regRole==='attendee'){
+    if(regRole==='demo'){
+      if(!$('#rst'))return err('There are no studios open yet.');
+      if(!$('#rpop').checked)return err('Please give your POPIA consent.');
+      if(!$('#rwv').checked)return err('Please accept the liability waiver.');
+      if(!v('#rh'))return err('Please complete the health declaration, or write None.');
+      Object.assign(data,{id_number:id,studio_id:v('#rst'),health:v('#rh'),popia_at:t,waiver_version:WAIVER_V,waiver_at:t});
+    }else if(regRole==='attendee'){
       if(!$('#rst'))return err('There are no studios to join yet.');
       if(!$('#rmem').checked)return err('Please accept the membership terms.');
       if(!$('#rpop').checked)return err('Please give your POPIA consent.');
@@ -534,7 +546,7 @@ async function regView(){
 }
 
 // ---------- shell ----------
-const TABS={attendee:[['book','Book'],['mine','My bookings'],['profile','Profile']],owner:[['schedule','Schedule'],['members','Members'],['settings','Studio settings']],franchise:[['dash','Dashboard'],['studios','Studios']],coach:[['schedule','Classes']]};
+const TABS={attendee:[['book','Book'],['mine','My bookings'],['profile','Profile']],owner:[['schedule','Schedule'],['members','Members'],['settings','Studio settings']],franchise:[['dash','Dashboard'],['studios','Studios']],coach:[['schedule','Classes']],demo:[['book','Demo class'],['mine','My booking']]};
 // the franchise owner also runs her own studio: admin tabs plus her studio's tabs
 const tabsFor=u=>u.role==='franchise'&&runsStudio(u)?[['dash','Dashboard'],['studios','Studios'],['schedule','My studio'],['members','Members'],['settings','Settings']]:TABS[u.role];
 const myStaff=()=>me?(DB.staff||[]).filter(r=>r.user_id===me.id):[];
@@ -545,14 +557,14 @@ function render(){
   if(!me){$('#view').innerHTML=`<div class="login"><div class="card mute">Loading your account…</div></div>`;return}
   $('#hdr').hidden=false;$('#hlogo').src=LOGO;
   const st=me.studioId?studio(me.studioId):null;
-  $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Co-owner (pending)',coach:'Coach',pending_coach:'Coach (pending)',attendee:'Member'}[me.role]}${st?' · '+st.name:''}`;
+  $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Co-owner (pending)',coach:'Coach',pending_coach:'Coach (pending)',demo:'Demo visitor',attendee:'Member'}[me.role]}${st?' · '+st.name:''}`;
   if(me.role==='pending_owner'||me.role==='pending_coach')return pendingView(st);
   if(me.role==='attendee'&&!me.studioId)return waitView();
-  if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash',coach:'schedule'}[me.role];
+  if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash',coach:'schedule',demo:'book'}[me.role];
   $('#tabs').hidden=false;
   $('#tabs').innerHTML=tabsFor(me).map(([k,l])=>`<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('');
   ({book:bookView,mine:mineView,profile:profileView,schedule:scheduleView,members:membersView,settings:settingsView,dash:dashView,studios:studiosView})[tab]();
-  if(me.role!=='attendee'&&!['dash','studios'].includes(tab))$('#view').insertAdjacentHTML('afterbegin',studioBar());
+  if(me.role!=='attendee'&&me.role!=='demo'&&!['dash','studios'].includes(tab))$('#view').insertAdjacentHTML('afterbegin',studioBar());
 }
 function pendingView(st){$('#tabs').hidden=true;
   if(st&&st.status==='active'||!st){$('#view').innerHTML=`<h2>${st?'Waiting for approval':'Not linked to a studio'}</h2><div class="card">${st?`<b>${esc(st.name)}</b> <span class="mute">${esc(st.town)}</span>
@@ -589,26 +601,43 @@ document.addEventListener('click',e=>{const w=e.target.closest('[data-wk]');if(w
 
 // ---------- attendee ----------
 function usedInPeriod(u,pk,d){return DB.bookings.filter(b=>b.userId===u.id&&b.status==='booked'&&periodKey(pk,parseDk(b.date))===periodKey(pk,d)).length}
+// ---- demo visitors ----
+function demoExpiry(u){let t=new Date(u.createdAt||Date.now()).getTime()+12*3600e3;
+  DB.bookings.filter(b=>b.userId===u.id&&b.status==='booked').forEach(b=>{t=Math.max(t,startOf(b.date,b.hour).getTime()+12*3600e3)});return new Date(t)}
+function demoCard(){const left=Math.max(0,demoExpiry(me)-new Date()),h=Math.floor(left/3600e3),m=Math.floor(left%3600e3/60e3);
+  const booked=DB.bookings.find(b=>b.userId===me.id&&b.status==='booked');
+  return `<div class="card" style="border-color:var(--or)"><b>Demo visitor</b> <span class="mute">· account removed in ${h}h ${pad(m)}m unless you join</span>
+  <p class="mute" style="margin:.35rem 0 .6rem">${booked?`Your demo class: <b style="color:var(--ink)">${esc(slotLbl(booked.hour))} · ${esc(fmtD(parseDk(booked.date)))}</b>.`:'Choose a day and book one class within the next 7 days.'} Enjoyed it? Join as a member and keep this login.</p>
+  <button id="joinMember" style="width:100%">Join as a member</button></div>`}
+document.addEventListener('click',e=>{if(!e.target.closest('#joinMember')||!me)return;const st=studio(me.studioId);
+  modal(`<h3>Join ${esc(st?st.name:'the studio')}</h3><p class="mute" style="margin-top:0">Your health declaration and waiver are already signed. Choose a membership pack:</p>
+  <label for="jmp">Membership pack</label><select id="jmp">${st&&st.packs.length?st.packs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${R(p.price)} per ${p.period}</option>`).join(''):'<option value="">Your studio owner will set up your pack</option>'}</select>
+  <label class="chk"><input type="checkbox" id="jmc"><span>${esc(MEMBERSHIP_CLAUSE)}</span></label>
+  <div class="err" id="jmerr"></div><button id="jmGo" style="width:100%;margin-top:.8rem">Join as a member</button><button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Not yet</button>`);
+  $('#jmGo').onclick=()=>{if(!$('#jmc').checked)return $('#jmerr').textContent='Please accept the membership terms.';const pk=$('#jmp').value||null;closeModal();
+    act(async()=>{await q(sb.rpc('become_member',{p_pack:pk}))},'Welcome! You are now a member.').then(ok=>{if(ok){tab=null;render()}})}});
 function bookingCheck(u,st,key,h){
   const start=startOf(key,h),now=new Date();
   if(start<=now)return 'past';
   if(!isOpen(st,parseDk(key),h))return 'closed';
   if(u.membership.endsAt&&parseDk(key)>new Date(u.membership.endsAt))return 'ended';
   if(slotCount(st.id,key,h)>=st.spots)return 'full';
+  if(u.role==='demo'){if(DB.bookings.some(b=>b.userId===u.id&&b.status==='booked'))return 'demoused';if(parseDk(key)>addDays(new Date(),7))return 'far';return 'ok'}
   const pk=packOf(u);if(!pk)return 'nopack';
   if(usedInPeriod(u,pk,parseDk(key))>=pk.classes)return 'pack';
   return 'ok';
 }
 function bookView(){
-  const opts=[me.studioId,...linkedStudios(me.studioId)];if(!opts.includes(bookStudio))bookStudio=me.studioId;
+  const opts=me.role==='demo'?[me.studioId]:[me.studioId,...linkedStudios(me.studioId)];if(!opts.includes(bookStudio))bookStudio=me.studioId;
   const st=studio(bookStudio);const d=parseDk(selDay);const pk=packOf(me);
   if(!st){$('#view').innerHTML='<div class="card mute">Your studio could not be loaded.</div>';return}
   ensureCounts(st.id,monday(d));
   const used=pk?usedInPeriod(me,pk,d):0;
   let html=installCard()+`<h2>Book a class</h2>`+pushNudge()+notesCard(3);
   if(opts.length>1)html+=`<label for="bs">Studio</label><select id="bs">${opts.map(id=>`<option value="${esc(id)}" ${id===bookStudio?'selected':''}>${esc(studio(id).name)}${id===me.studioId?' (home)':' (linked studio)'}</option>`).join('')}</select>`;
+  if(me.role==='demo')html+=demoCard();
   html+=weekStrip(st);
-  html+=pk?`<p class="mute">${esc(pk.name)} · ${used} of ${pk.classes<99?pk.classes:'unlimited'} classes used this ${pk.period}. Cancel at least 2 hours before class.</p>`
+  if(me.role!=='demo')html+=pk?`<p class="mute">${esc(pk.name)} · ${used} of ${pk.classes<99?pk.classes:'unlimited'} classes used this ${pk.period}. Cancel at least 2 hours before class.</p>`
     :`<div class="card" style="border-color:#ffc04d"><b class="warn">No membership pack yet</b><p class="mute" style="margin:.3rem 0 0">Choose a pack under Profile, or ask your studio owner to set one up, before you can book.</p></div>`;
   if(pk&&!isPaid(me,new Date()))html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">Payment outstanding</b> <span class="mute">· ${R(pk.price)} for this ${pk.period}</span>${payBlock(me)}</div>`;
   html+=`<h3>${fmtD(d)} · ${esc(st.name)}</h3>`+holidayNote(d);
@@ -617,7 +646,7 @@ function bookView(){
     const n=slotCount(st.id,selDay,h),mine=slotBk(st.id,selDay,h).find(b=>b.userId===me.id),left=Math.max(0,st.spots-n),start=startOf(selDay,h);
     let btn;
     if(mine){const late=start-new Date()<2*3600e3;btn=start<=new Date()?`<button class="sm" disabled>Done</button>`:late?`<button class="sm" disabled title="Less than 2 hours to class">Booked · locked</button>`:`<button class="sm sec" data-cancel="${mine.id}">Cancel booking</button>`}
-    else{const c=bookingCheck(me,st,selDay,h);btn={ok:`<button class="sm" data-book="${h}">Book</button>`,past:`<button class="sm" disabled>Past</button>`,full:`<button class="sm" disabled>Full</button>`,pack:`<button class="sm" disabled>Pack used up</button>`,nopack:`<button class="sm" disabled>No pack</button>`,ended:`<button class="sm" disabled>Membership ended</button>`,closed:''}[c]}
+    else{const c=bookingCheck(me,st,selDay,h);btn={ok:`<button class="sm" data-book="${h}">Book</button>`,past:`<button class="sm" disabled>Past</button>`,full:`<button class="sm" disabled>Full</button>`,pack:`<button class="sm" disabled>Pack used up</button>`,nopack:`<button class="sm" disabled>No pack</button>`,demoused:`<button class="sm" disabled>Demo booked</button>`,far:`<button class="sm" disabled>Too far ahead</button>`,ended:`<button class="sm" disabled>Membership ended</button>`,closed:''}[c]}
     return `<div class="card slot"><span class="t">${slotLbl(h)}</span><div class="sp"><span class="mute">${mine?'<b style="color:var(--ok)">You\'re booked</b> · ':''}${left} of ${st.spots} spots open</span><div class="bar"><i style="width:${Math.min(100,n/st.spots*100)}%"></i></div></div>${btn}</div>`}).join('');
   $('#view').innerHTML=html;
   const bs=$('#bs');if(bs)bs.onchange=()=>{bookStudio=bs.value;render()};
@@ -686,7 +715,7 @@ function scheduleView(){
   if(!timesFor(st,d).length)html+=`<div class="card mute">No classes on ${DAYN[d.getDay()]}s.${coach?'':' Add class times under Studio settings.'}</div>`;
   else html+=timesFor(st,d).map(h=>{const bk=slotBk(st.id,selDay,h);const started=startOf(selDay,h)<=now;
     return `<div class="card"><div class="row"><span class="t" style="font-weight:700;color:var(--cy)">${slotLbl(h)}</span><span class="sp mute">${bk.length}/${st.spots} booked</span></div><div class="bar"><i style="width:${Math.min(100,bk.length/st.spots*100)}%"></i></div>
-    ${bk.map(b=>{const u=user(b.userId)||{name:'Member',surname:'',phone:'',health:[]};return `<div class="att"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?`<button class="sm sec" data-health="${u.id}" aria-label="Health notes"><span class="warn">⚠</span></button>`:''} ${u.studioId&&u.studioId!==st.id?'<span class="tag">visitor</span>':''} ${coach||u.id&&isPaid(u,d)?'':'<span class="tag" style="color:#ffc04d">unpaid</span>'}<div class="mute">${esc(u.phone)}</div>${coach?'':waBtn(u.phone,`Hi ${u.name}, this is ${st.name} about your ${classTxt(selDay,h)}. `,'WhatsApp')}</div>
+    ${bk.map(b=>{const u=user(b.userId)||{name:'Member',surname:'',phone:'',health:[]};return `<div class="att"><div class="sp"><b>${esc(fullName(u))}</b> ${hasHealth(u)?`<button class="sm sec" data-health="${u.id}" aria-label="Health notes"><span class="warn">⚠</span></button>`:''} ${u.role==='demo'?'<span class="tag" style="color:var(--or)">demo</span>':u.studioId&&u.studioId!==st.id?'<span class="tag">visitor</span>':''} ${coach||u.id&&isPaid(u,d)?'':'<span class="tag" style="color:#ffc04d">unpaid</span>'}<div class="mute">${esc(u.phone)}</div>${coach?'':waBtn(u.phone,`Hi ${u.name}, this is ${st.name} about your ${classTxt(selDay,h)}. `,'WhatsApp')}</div>
       ${started?`<button class="sm ${b.attended===true?'yes':'sec'}" data-att="${b.id}" data-v="1">Present</button><button class="sm ${b.attended===false?'no':'sec'}" data-att="${b.id}" data-v="0">Absent</button>`:coach?'':`<button class="sm sec" data-cancel="${b.id}">Cancel</button>`}</div>`}).join('')||'<div class="mute" style="margin-top:.4rem">No bookings</div>'}</div>`}).join('');
   $('#view').innerHTML=html;
 }
@@ -713,7 +742,8 @@ function memberCard(u,canPay){const pk=packOf(u),pay=payOf(u,new Date()),paid=!!
 function membersView(){
   const st=studio(me.studioId),ms=DB.users.filter(u=>u.role==='attendee'&&u.studioId===st.id).sort((a,b)=>a.name.localeCompare(b.name));
   const unpaid=ms.filter(u=>packOf(u)&&!isPaid(u,new Date())).length;
-  $('#view').innerHTML=`<h2>Members</h2><p class="mute">${ms.length} members · ${unpaid} with payment outstanding for the current week/month. Tap “Mark paid” when someone pays cash, EFT or on the card machine.</p>${ms.map(u=>memberCard(u,true)).join('')||'<div class="card mute">No members yet. Share the app link so members can register at your studio.</div>'}`;
+  const demos=DB.users.filter(u=>u.role==='demo'&&u.studioId===st.id);
+  $('#view').innerHTML=`${demos.length?`<h2>Demo visitors (${demos.length})</h2><p class="mute" style="margin-top:0">Trying a class. Removed automatically unless they join; their signed waiver is kept under Studio settings → Demo waivers.</p>${demos.map(u=>`<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> <span class="tag" style="color:var(--or)">demo</span> ${hasHealth(u)?`<button class="sm sec" data-health="${u.id}" aria-label="Health notes"><span class="warn">⚠</span></button>`:''}<div class="mute">${esc(u.phone)} · signed up ${fmtDT(u.createdAt)} · removed ${fmtDT(demoExpiry(u))}</div></div>${waBtn(u.phone,`Hi ${u.name}, this is ${st.name}. Thanks for trying a class! `,'WhatsApp')}</div></div>`).join('')}`:''}<h2>Members</h2><p class="mute">${ms.length} members · ${unpaid} with payment outstanding for the current week/month. Tap “Mark paid” when someone pays cash, EFT or on the card machine.</p>${ms.map(u=>memberCard(u,true)).join('')||'<div class="card mute">No members yet. Share the app link so members can register at your studio.</div>'}`;
 }
 // ---- class timetable editor (draft kept until "Save class settings") ----
 let TT=null,ttDay=1,ttCopy=false;
@@ -781,6 +811,16 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-addstudio]
     closeModal();act(async()=>{await q(sb.rpc('add_studio',{p_name:v('#asn'),p_town:v('#ast'),p_address:v('#asa'),p_phone:v('#asp'),p_spots:Math.max(1,Math.min(150,+v('#asc')||10))}))},'Studio added. Set its class times, packs and prices in Studio settings.').then(ok=>{if(ok){tab='settings';selDay=dk(new Date());weekOff=0;TT=null;render()}})};
   const jg=$('#jsGo');if(jg)jg.onclick=()=>{const sid=$('#jsS').value,role=$('#jsR').value;closeModal();
     act(async()=>{await q(sb.rpc('join_studio',{p_studio:sid,p_role:role}))},'Request sent. You will be notified when an owner approves it.')}});
+const OUT={demo:'Trying',became_member:'Joined',expired:'Removed'};
+function waiverCsv(list){const rows=[['Studio','Name','Surname','ID number','Phone','Email','Health declaration','Waiver version','Waiver signed','POPIA consent','Demo class date','Time','Attended','Outcome','Closed']];
+  list.forEach(w=>rows.push([(studio(w.studio_id)||{}).name||'',w.name,w.surname,w.id_number||'',w.phone||'',w.email||'',w.health||'',w.waiver_version||'',fmtDT(w.waiver_at),fmtDT(w.popia_at),w.class_date||'',w.class_time||'',w.attended===true?'Yes':w.attended===false?'No':'',OUT[w.outcome]||w.outcome,w.closed_at?fmtDT(w.closed_at):'']));
+  return rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n')}
+function copyCsv(csv,label){navigator.clipboard.writeText(csv).then(()=>toast(label+' copied — paste into Excel'),()=>modal(`<h3>${esc(label)}</h3><textarea rows="8">${esc(csv)}</textarea><button style="width:100%;margin-top:1rem" data-a="close">Close</button>`))}
+function waiversCard(list,title){return `<div class="card"><h3>${title} (${list.length})</h3><p class="mute" style="margin-top:0">Signed health declarations and liability waivers from demo-class visitors. Kept after the demo account is removed.</p>
+  ${list.slice(0,30).map(w=>`<div class="att"><div class="sp"><b>${esc(w.name+' '+w.surname)}</b> <span class="tag">${OUT[w.outcome]||w.outcome}</span><div class="mute">${esc(w.phone||'')} · waiver ${fmtDT(w.waiver_at)}${w.class_date?' · class '+esc(w.class_date+' '+(w.class_time||'')):''}${w.attended===true?' · attended':''}<br>Health: ${esc(w.health||'—')}</div></div></div>`).join('')||'<p class="mute">None yet.</p>'}
+  ${list.length?`<button class="sec" data-waivercsv style="width:100%;margin-top:.6rem">Copy all as CSV (for Excel)</button>`:''}</div>`}
+document.addEventListener('click',e=>{if(!e.target.closest('[data-waivercsv]')||!me)return;
+  const list=me.role==='franchise'&&tab==='studios'?(DB.waivers||[]):(DB.waivers||[]).filter(w=>w.studio_id===me.studioId);copyCsv(waiverCsv(list),'Demo waivers')});
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id&&s.status==='active');
   const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
@@ -788,7 +828,7 @@ function settingsView(){
   <div class="card"><h3>Studio details</h3><label for="sdn">Studio name</label><input id="sdn" value="${esc(st.name)}"><label for="sdt">Town or suburb</label><input id="sdt" value="${esc(st.town)}">
   <label for="sda">Physical address</label><textarea id="sda" rows="2">${esc(st.address)}</textarea><label for="sdp">Studio contact number</label><input id="sdp" type="tel" value="${esc(st.phone)}">
   <button id="saveDet" style="margin-top:.6rem">Save details</button></div>
-  ${ownersCard(st)}${coachesCard(st)}
+  ${ownersCard(st)}${coachesCard(st)}${waiversCard((DB.waivers||[]).filter(w=>w.studio_id===st.id),'Demo waivers')}
   <div class="card"><h3>Classes</h3><label for="sps">Spots per class</label><input id="sps" type="number" min="1" max="150" value="${st.spots}">
   <label>Class timetable</label><div id="ttEd">${ttEditor(st)}</div>
   <p class="mute" style="margin:.5rem 0 0">Removing a class time cancels members' future bookings in that class. They are notified, and you can WhatsApp them.</p>
@@ -878,7 +918,8 @@ function studioCard(s){const os=ownersOf(s.id),pend=pendingOwnersOf(s.id);const 
 function studiosView(){
   const list=activeStudios().slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
   $('#view').innerHTML=`<h2>Studios (${list.length})</h2><p class="mute" style="margin-top:0">Studio owners appear here automatically when they register, newest first.</p>
-  ${list.map(studioCard).join('')||'<div class="card mute">No studios yet. Studio owners register from the app\'s sign-up page by choosing “Studio owner”.</div>'}`;
+  ${list.map(studioCard).join('')||'<div class="card mute">No studios yet. Studio owners register from the app\'s sign-up page by choosing “Studio owner”.</div>'}
+  ${waiversCard(DB.waivers||[],'Demo waivers, all studios')}`;
 }
 
 // ---------- start ----------
