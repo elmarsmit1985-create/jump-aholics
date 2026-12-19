@@ -157,7 +157,7 @@ function validSAID(id){if(!/^\d{13}$/.test(id))return false;const yy=+id.slice(0
 
 // ---------- state ----------
 let DB={studios:[],users:[],bookings:[],payments:[],links:[],alerts:[],counts:{},countWeeks:{}};
-let session=null,me=null,tab=null,selDay=dk(new Date()),weekOff=0,bookStudio=null,dashStudio='all',dashWeek=0,openMember=null,regRole='attendee',loading=false;
+let session=null,me=null,tab=null,selDay=dk(new Date()),weekOff=0,bookStudio=null,dashStudio='all',dashWeek=0,openMember=null,regRole='attendee',regOwn='new',loading=false;
 const PM={card:'Card (PayFast)',pos:'Card machine',eft:'EFT',cash:'Cash'};
 const PMS={card:'Card',pos:'Card',eft:'EFT',cash:'Cash'};
 
@@ -404,6 +404,14 @@ async function regView(){
   <label>Liability waiver — please read</label><div class="waiver" tabindex="0">${WAIVER_HTML}</div>
   <label class="chk"><input type="checkbox" id="rwv"><span>I have read, understood and accept the SA Jump-Aholics Liability Waiver and Health Declaration.</span></label>`:''}
   ${regRole==='owner'?`
+  <label style="margin-top:1rem">Your studio</label>
+  <div class="roles">${[['new','New studio','I\'m registering my studio for the first time'],['join','Co-owner','My studio is already in the app; I\'m one of its owners']].map(([k,l,d])=>`<label class="role ${regOwn===k?'on':''}"><input type="radio" name="rown" value="${k}" ${regOwn===k?'checked':''}><b>${l}</b><span class="mute">${d}</span></label>`).join('')}</div>`:''}
+  ${regRole==='owner'&&regOwn==='join'?`
+  <label for="cst">Studio you co-own</label>${studios.length?`<select id="cst">${studios.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select>`:`<div class="card mute" style="margin:0">No studios are registered yet. Choose New studio instead.</div>`}
+  <p class="mute">One of the studio's current owners approves you in the app. You'll get access as soon as they do.</p>
+  <label class="chk"><input type="checkbox" id="rpop"><span>I consent to SA Jump-Aholics processing my personal information under POPIA.</span></label>
+  <label class="chk"><input type="checkbox" id="rown"><span>${esc(OWNER_CLAUSE)}</span></label>`:''}
+  ${regRole==='owner'&&regOwn==='new'?`
   <h3 style="margin-top:1.2rem">Studio details</h3>
   <p class="mute" style="margin-top:0">Members can join your studio straight away once you've registered.</p>
   <label for="osn">Studio name</label><input id="osn" placeholder="e.g. Jump-Aholics Springs">
@@ -418,6 +426,7 @@ async function regView(){
   <button id="rbtn" style="width:100%;margin-top:.8rem">Create account</button></form>
   <button class="sec" id="toLogin" style="width:100%">I already have an account</button></div>`;
   $$('[name=rrole]').forEach(r=>r.onchange=()=>{regRole=r.value;regView()});
+  $$('[name=rown]').forEach(r=>r.onchange=()=>{regOwn=r.value;regView()});
   const fillPk=()=>{const s=studios.find(x=>x.id===$('#rst').value);$('#rpk').innerHTML=s&&s.packs.length?s.packs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${R(p.price)} per ${p.period}</option>`).join(''):`<option value="">Your studio owner will set up your pack</option>`};
   if($('#rst')){fillPk();$('#rst').onchange=fillPk}else if($('#rpk'))$('#rpk').innerHTML='<option value="">—</option>';
   $('#toLogin').onclick=()=>loginView();
@@ -436,6 +445,11 @@ async function regView(){
       if(!$('#rpop').checked)return err('Please give your POPIA consent.');
       if(!$('#rwv').checked)return err('Please accept the liability waiver.');
       Object.assign(data,{id_number:id,studio_id:v('#rst'),pack_id:v('#rpk'),health:v('#rh')||'None',popia_at:t,waiver_version:WAIVER_V,waiver_at:t});
+    }else if(regRole==='owner'&&regOwn==='join'){
+      if(!$('#cst'))return err('There are no studios to join yet. Choose New studio instead.');
+      if(!$('#rpop').checked)return err('Please give your POPIA consent.');
+      if(!$('#rown').checked)return err('Please confirm that you are an owner of this studio.');
+      data.signup_as='coowner';Object.assign(data,{id_number:id,popia_at:t,studio_id:v('#cst')});
     }else if(regRole==='owner'){
       if(!v('#osn')||!v('#ost'))return err('Please enter the studio name and town.');
       if(!v('#osa'))return err('Please enter the studio\'s physical address.');
@@ -449,7 +463,7 @@ async function regView(){
     const {data:res,error}=await sb.auth.signUp({email:em,password:$('#rpw').value,options:{data,emailRedirectTo:location.origin+location.pathname}});
     if(error){b.disabled=false;b.textContent='Create account';return err(friendly(error))}
     if(res&&res.user&&Array.isArray(res.user.identities)&&res.user.identities.length===0){b.disabled=false;b.textContent='Create account';return err('That email address is already registered. Try signing in instead.')}
-    regRole='attendee';
+    regRole='attendee';regOwn='new';
     if(!res.session)loginView(`<b>Account created.</b><br><span class="mute">We've sent a confirmation link to ${esc(em)}. Open it, then sign in here.</span>`);
   };
 }
@@ -465,7 +479,7 @@ function render(){
   if(!me){$('#view').innerHTML=`<div class="login"><div class="card mute">Loading your account…</div></div>`;return}
   $('#hdr').hidden=false;$('#hlogo').src=LOGO;
   const st=me.studioId?studio(me.studioId):null;
-  $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Studio owner (pending)',attendee:'Member'}[me.role]}${st?' · '+st.name:''}`;
+  $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Co-owner (pending)',attendee:'Member'}[me.role]}${st?' · '+st.name:''}`;
   if(me.role==='pending_owner')return pendingView(st);
   if(me.role==='attendee'&&!me.studioId)return waitView();
   if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash'}[me.role];
@@ -474,6 +488,10 @@ function render(){
   ({book:bookView,mine:mineView,profile:profileView,schedule:scheduleView,members:membersView,settings:settingsView,dash:dashView,studios:studiosView})[tab]();
 }
 function pendingView(st){$('#tabs').hidden=true;
+  if(st&&st.status==='active'||!st){$('#view').innerHTML=`<h2>${st?'Waiting for approval':'Not linked to a studio'}</h2><div class="card">${st?`<b>${esc(st.name)}</b> <span class="mute">${esc(st.town)}</span>
+  <p>You asked to join this studio as a co-owner. Its current owner${ownersOf(st.id).length>1?'s have':' has'} been notified. As soon as one of them approves you, you can manage the studio here.</p>`
+  :'<p>Your co-owner request was declined, or you were removed as an owner. Ask the studio\'s owner to check, or contact SA Jump-Aholics head office.</p>'}
+  <button class="sec" id="chk">Check again</button></div>`;$('#chk').onclick=()=>refresh(true);return}
   $('#view').innerHTML=`<h2>${st&&st.status==='rejected'?'Studio not approved':'Waiting for approval'}</h2><div class="card">${st?`<b>${esc(st.name)}</b> <span class="mute">${esc(st.town)}</span><div class="mute">${esc(st.address)}<br>${esc(st.phone)} · ${st.spots} spots per class</div>`:''}
   <p>${st&&st.status==='rejected'?'The franchise did not approve this studio. Please contact SA Jump-Aholics head office.':'Thanks for registering your studio. The franchise has been notified and will approve it shortly. Once approved, you can set up classes, packs and prices, and members can join your studio.'}</p>
   <button class="sec" id="chk">Check again</button></div>`;$('#chk').onclick=()=>refresh(true)}
@@ -647,6 +665,14 @@ document.addEventListener('change',e=>{const s=e.target.closest('[data-tth],[dat
   const m=+row.querySelector('[data-tth]').value*60+ +row.querySelector('[data-ttm]').value;
   if(list.some((x,j)=>j!==i&&x===m)){toast(`There is already a class at ${hm(m)}`);return ttRedraw()}
   list[i]=m;ttRedraw()});
+function ownersCard(st){const os=ownersOf(st.id),pend=pendingOwnersOf(st.id);
+  return `<div class="card"><h3>Owners (${os.length})</h3><p class="mute" style="margin-top:0">All owners can run the studio in the app. Other owners register by choosing Studio owner → Co-owner and picking ${esc(st.name)}.</p>
+  ${pend.map(u=>`<div class="att" style="border-color:#ffc04d"><div class="sp"><b>${esc(fullName(u))}</b> <span class="tag" style="color:#ffc04d">wants to join</span><div class="mute">${esc(u.phone)} · ${esc(u.email)}${u.idNumber?' · ID '+esc(u.idNumber):''}</div></div><button class="sm" data-coapprove="${u.id}">Approve</button><button class="sm sec" data-codecline="${u.id}">Decline</button></div>`).join('')}
+  ${os.map(u=>`<div class="att"><div class="sp"><b>${esc(fullName(u))}</b>${u.id===me.id?' <span class="tag">you</span>':''}<div class="mute">${esc(u.phone)} · ${esc(u.email)}</div></div>${u.id!==me.id?waBtn(u.phone,`Hi ${u.name}, `,'WhatsApp'):''}${u.id!==me.id&&u.role==='owner'?`<button class="sm sec" data-coremove="${u.id}">Remove</button>`:''}</div>`).join('')}</div>`}
+document.addEventListener('click',e=>{if(!me||!runsStudio(me))return;
+  const a=e.target.closest('[data-coapprove]');if(a){const u=user(a.dataset.coapprove);act(async()=>{await q(sb.rpc('approve_coowner',{p_user:a.dataset.coapprove}))},`${u?u.name:'Co-owner'} approved`);return}
+  const d=e.target.closest('[data-codecline],[data-coremove]');if(d){const id=d.dataset.codecline||d.dataset.coremove,u=user(id),rm=!!d.dataset.coremove;
+    ask(rm?`Remove ${fullName(u)} as an owner of this studio? They will lose access to the studio in the app.`:`Decline ${fullName(u)}'s request to become a co-owner?`,()=>act(async()=>{await q(sb.rpc('remove_coowner',{p_user:id}))},rm?'Owner removed':'Request declined'))}});
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id&&s.status==='active');
   const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
@@ -654,6 +680,7 @@ function settingsView(){
   <div class="card"><h3>Studio details</h3><label for="sdn">Studio name</label><input id="sdn" value="${esc(st.name)}"><label for="sdt">Town or suburb</label><input id="sdt" value="${esc(st.town)}">
   <label for="sda">Physical address</label><textarea id="sda" rows="2">${esc(st.address)}</textarea><label for="sdp">Studio contact number</label><input id="sdp" type="tel" value="${esc(st.phone)}">
   <button id="saveDet" style="margin-top:.6rem">Save details</button></div>
+  ${ownersCard(st)}
   <div class="card"><h3>Classes</h3><label for="sps">Spots per class</label><input id="sps" type="number" min="1" max="150" value="${st.spots}">
   <label>Class timetable</label><div id="ttEd">${ttEditor(st)}</div>
   <p class="mute" style="margin:.5rem 0 0">Removing a class time cancels members' future bookings in that class. They are notified, and you can WhatsApp them.</p>
@@ -699,6 +726,8 @@ function report(st,ws){
   r.takings=r.card+r.eft+r.cash;r.fill=r.spots?Math.round(r.booked/r.spots*100):0;return r;
 }
 const activeStudios=()=>DB.studios.filter(s=>s.status==='active');
+const ownersOf=sid=>DB.users.filter(u=>u.studioId===sid&&(u.role==='owner'||u.role==='franchise')).sort((a,b)=>a.name.localeCompare(b.name));
+const pendingOwnersOf=sid=>DB.users.filter(u=>u.studioId===sid&&u.role==='pending_owner');
 function dashView(){
   const act_=activeStudios();if(dashStudio!=='all'&&!studio(dashStudio))dashStudio='all';
   const ws=monday(addDays(new Date(),dashWeek*7)),list=dashStudio==='all'?act_:[studio(dashStudio)];
@@ -714,8 +743,8 @@ function dashView(){
     html+=`<div class="card"><h3>Weekly report per studio</h3><div class="scroll"><table><thead><tr><th>Studio</th><th>Booked</th><th>Attended</th><th>No-show</th><th>Not marked</th><th>Paid</th><th>Unpaid</th><th>Held</th><th>Empty</th><th>Fill</th><th>Card</th><th>EFT</th><th>Cash</th><th>Takings</th></tr></thead><tbody>
     ${reps.map(({s,r})=>`<tr><td><a href="#" data-pick="${s.id}" style="color:var(--cy)">${esc(s.name)}</a></td><td>${r.booked}</td><td>${r.attended}</td><td>${r.noshow}</td><td>${r.unmarked}</td><td>${r.paid}</td><td>${r.unpaid}</td><td>${r.held}</td><td>${r.empty}</td><td>${r.fill}%</td><td>${R(r.card)}</td><td>${R(r.eft)}</td><td>${R(r.cash)}</td><td><b>${R(r.takings)}</b></td></tr>`).join('')}</tbody></table></div></div>`;
   }else{
-    const {s,r}=reps[0],o=user(s.ownerId),mx=Math.max(1,...r.days.map(d=>d.booked));
-    html+=`<div class="card"><h3>${esc(s.name)}</h3><p class="mute" style="margin-top:0">Owner: ${esc(fullName(o))} · ${esc(o?o.phone:'')} · ${s.spots} spots per class · ${r.slots} class slots this week<br>${esc(s.address)}<br>Takings this week: <b style="color:var(--ink)">${R(r.takings)}</b> (card ${R(r.card)} · EFT ${R(r.eft)} · cash ${R(r.cash)})</p>
+    const {s,r}=reps[0],os=ownersOf(s.id),mx=Math.max(1,...r.days.map(d=>d.booked));
+    html+=`<div class="card"><h3>${esc(s.name)}</h3><p class="mute" style="margin-top:0">${os.length>1?'Owners':'Owner'}: ${os.map(o=>esc(fullName(o))+' · '+esc(o.phone)).join('; ')||'—'} · ${s.spots} spots per class · ${r.slots} class slots this week<br>${esc(s.address)}<br>Takings this week: <b style="color:var(--ink)">${R(r.takings)}</b> (card ${R(r.card)} · EFT ${R(r.eft)} · cash ${R(r.cash)})</p>
     ${r.days.map(d=>`<div class="row" style="margin:.35rem 0"><span style="width:6.5rem" class="mute">${fmtD(d.d)}</span><div class="sp"><div class="bar" style="height:14px"><i style="width:${d.booked/mx*100}%"></i></div></div><span style="width:7rem;text-align:right">${d.slots?`${d.booked} booked · ${d.attended} att.`:'closed'}</span></div>`).join('')}</div>
     <div class="card"><h3>Bookings this week</h3><div class="scroll"><table><thead><tr><th>Date</th><th>Class</th><th>Member</th><th>Attended</th><th>Paid</th></tr></thead><tbody>
     ${DB.bookings.filter(b=>b.studioId===s.id&&b.status==='booked'&&parseDk(b.date)>=ws&&parseDk(b.date)<addDays(ws,7)).sort((a,b)=>startOf(a.date,a.hour)-startOf(b.date,b.hour)).map(b=>{const u=user(b.userId);
@@ -732,10 +761,10 @@ function dashView(){
 }
 document.addEventListener('click',e=>{const p=e.target.closest('[data-pick]');if(p){e.preventDefault();dashStudio=p.dataset.pick;tab='dash';render();return}
   const t=e.target.closest('#view [data-tab]');if(t){tab=t.dataset.tab;render()}});
-function studioCard(s){const o=user(s.ownerId);const n=DB.users.filter(u=>u.role==='attendee'&&u.studioId===s.id).length;
+function studioCard(s){const os=ownersOf(s.id),pend=pendingOwnersOf(s.id);const n=DB.users.filter(u=>u.role==='attendee'&&u.studioId===s.id).length;
   return `<div class="card"><div class="row"><div class="sp"><b>${esc(s.name)}</b> <span class="mute">${esc(s.town)}</span>${s.createdAt&&new Date(s.createdAt)>addDays(new Date(),-7)?' <span class="tag" style="color:var(--cy)">new</span>':''}
-  <div class="mute">${esc(s.address)}${s.phone?' · '+esc(s.phone):''}<br>Owner: ${esc(fullName(o))}${o?' · '+esc(o.phone)+' · '+esc(o.email)+(o.idNumber?' · ID '+esc(o.idNumber):''):''}<br>${s.spots} spots per class · ${s.tt.reduce((n,a)=>n+a.length,0)} classes a week · ${n} members · ${s.packs.length} packs<br>Registered ${fmtDT(s.createdAt)}</div></div>
-  ${s.status==='active'?`<button class="sm sec" data-pick="${s.id}">View</button>`:''}</div>${o&&o.id!==me.id?waBtn(o.phone,`Hi ${o.name}, this is ${fullName(me)} from SA Jump-Aholics. `,'WhatsApp '+o.name):''}</div>`}
+  <div class="mute">${esc(s.address)}${s.phone?' · '+esc(s.phone):''}${os.map(o=>`<br>${os.length>1?'Co-owner':'Owner'}: ${esc(fullName(o))} · ${esc(o.phone)} · ${esc(o.email)}${o.idNumber?' · ID '+esc(o.idNumber):''}`).join('')||'<br>Owner: —'}${pend.map(o=>`<br><span style="color:#ffc04d">Co-owner request: ${esc(fullName(o))} · ${esc(o.phone)}</span>`).join('')}<br>${s.spots} spots per class · ${s.tt.reduce((n,a)=>n+a.length,0)} classes a week · ${n} members · ${s.packs.length} packs<br>Registered ${fmtDT(s.createdAt)}</div></div>
+  ${s.status==='active'?`<button class="sm sec" data-pick="${s.id}">View</button>`:''}</div>${os.filter(o=>o.id!==me.id).map(o=>waBtn(o.phone,`Hi ${o.name}, this is ${fullName(me)} from SA Jump-Aholics. `,'WhatsApp '+o.name)).join(' ')}</div>`}
 function studiosView(){
   const list=activeStudios().slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
   $('#view').innerHTML=`<h2>Studios (${list.length})</h2><p class="mute" style="margin-top:0">Studio owners appear here automatically when they register, newest first.</p>
