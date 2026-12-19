@@ -54,6 +54,8 @@ nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 .annbody{max-height:55vh;overflow:auto;line-height:1.5;white-space:normal}
 details.ann{border-top:1px solid var(--line);padding:.5rem 0}details.ann summary{cursor:pointer}
 .sbar{display:flex;gap:.5rem;align-items:center;margin:0 0 .8rem}.sbar select{flex:1;margin:0}.sbar button{margin:0;white-space:nowrap}
+#rf .bad{border-color:var(--err,#ff5c7a)!important;box-shadow:0 0 0 2px rgba(255,92,122,.25)}#rf label.chk.bad{border:1.5px solid #ff5c7a;border-radius:10px;padding:.3rem .4rem}
+.ferr{color:#ff7a8f;font-size:.85rem;margin:.3rem 0 .2rem}
 .card.hol{border-color:var(--or);padding:.6rem .9rem;color:var(--ink)}.card.hol b{color:var(--or)}
 .slot{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.75rem .9rem}
 .slot .t{font-weight:700;color:var(--cy);min-width:6.5rem}
@@ -461,7 +463,7 @@ async function regView(){
   <label for="rh">Health conditions or injuries</label>
   <textarea id="rh" rows="3" placeholder="List any health conditions, injuries, pregnancy, medication or physical limitations your studio owner should know about. Write 'None' if not applicable."></textarea>
   <p class="mute" style="margin:.3rem 0 0">This declaration is locked once you register. Later changes are added as dated health updates from your profile.</p>
-  <label class="chk"><input type="checkbox" id="rpop"><span>I consent to SA Jump-Aholics processing my personal information under POPIA, for my membership, bookings and safety.</span></label>
+  <label class="chk"><input type="checkbox" id="rpop"><span>I consent to SA Jump-Aholics processing my personal information under POPIA, for my ${demo?'demo class':'membership'}, bookings and safety.</span></label>
   <label>Liability waiver — please read</label><div class="waiver" tabindex="0">${WAIVER_HTML}</div>
   <label class="chk"><input type="checkbox" id="rwv"><span>I have read, understood and accept the SA Jump-Aholics Liability Waiver and Health Declaration.</span></label>`:''}
   ${regRole==='owner'?`
@@ -496,7 +498,16 @@ async function regView(){
   const fillPk=()=>{if(!$('#rpk'))return;const s=studios.find(x=>x.id===$('#rst').value);$('#rpk').innerHTML=s&&s.packs.length?s.packs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${R(p.price)} per ${p.period}</option>`).join(''):`<option value="">Your studio owner will set up your pack</option>`};
   if($('#rst')){fillPk();$('#rst').onchange=fillPk}else if($('#rpk'))$('#rpk').innerHTML='<option value="">—</option>';
   $('#toLogin').onclick=()=>loginView();
-  $('#rf').onsubmit=async e=>{e.preventDefault();const v=id=>{const el=$(id);return el?el.value.trim():''};const err=m=>{$('#rerr').textContent=m;$('#rerr').scrollIntoView({block:'center'})};
+  $('#rf').onsubmit=async e=>{e.preventDefault();const v=id=>{const el=$(id);return el?el.value.trim():''};const err=m=>{$('#rerr').textContent=m;
+      // take the person straight to the field that needs attention
+      const F=[[/studio contact/i,'#osp'],[/physical address/i,'#osa'],[/studio name and town/i,'#osn'],[/name and surname/i,'#rn'],[/SA ID/i,'#rid'],[/contact number/i,'#rph'],[/email/i,'#rem'],
+        [/do not match/i,'#rpw2'],[/Password/i,'#rpw'],[/health declaration/i,'#rh'],[/POPIA/i,'#rpop'],[/waiver/i,'#rwv'],[/membership terms/i,'#rmem'],[/coach at|owner of this|own or manage/i,'#rown']];
+      const hit=F.find(([r])=>r.test(m)),el=hit&&$(hit[1]);
+      $$('#rf .bad').forEach(x=>x.classList.remove('bad'));$$('#rf .ferr').forEach(x=>x.remove());
+      if(el){const box=el.type==='checkbox'?el.closest('label'):el;box.classList.add('bad');box.insertAdjacentHTML('afterend',`<div class="ferr">${esc(m)}</div>`);
+        box.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>{try{el.focus({preventScroll:true})}catch(x){}},350);
+        el.addEventListener(el.type==='checkbox'?'change':'input',()=>{box.classList.remove('bad');const n=box.nextElementSibling;if(n&&n.classList.contains('ferr'))n.remove()},{once:true})}
+      else $('#rerr').scrollIntoView({block:'center'})};
     const id=v('#rid').replace(/\s/g,''),em=v('#rem').toLowerCase(),ph=v('#rph');
     if(!v('#rn')||!v('#rs'))return err('Please enter your name and surname.');
     if(regRole!=='franchise'&&!validSAID(id))return err('That SA ID number is not valid. Check all 13 digits.');
