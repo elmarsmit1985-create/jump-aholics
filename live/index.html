@@ -193,19 +193,29 @@ let lastFull=0,lastLight=0;
 const mapStudios=(st,pk)=>st.map(s=>({id:s.id,name:s.name,town:s.town||'',ownerId:s.owner_id,spots:s.spots,closedDays:s.closed_days||[],tt:[0,1,2,3,4,5,6].map(d=>((s.timetable||{})[d]||[]).map(Number).sort((a,b)=>a-b)),
     payfast:s.payfast_merchant_id?{merchantId:s.payfast_merchant_id}:null,status:s.status,address:s.address||'',phone:s.contact_phone||'',createdAt:s.created_at,
     packs:pk.filter(p=>p.studio_id===s.id).map(p=>({id:p.id,name:p.name,period:p.period,classes:p.classes,price:+p.price}))}));
+// Each studio is kept separate: an owner only downloads the members (with their health notes and waivers)
+// of the studio they have selected, plus that studio's staff and visitors booked into its classes.
+const mapUser=(p,hu)=>({id:p.id,role:p.role,studioId:p.studio_id,name:p.name,surname:p.surname,idNumber:p.id_number||'',phone:p.phone||'',email:p.email,username:p.username,
+    popiaAt:p.popia_at,waiverV:p.waiver_version,waiverAt:p.waiver_at,membership:{packId:p.pack_id,startedAt:p.member_since,noticeAt:p.notice_at,endsAt:p.ends_at},
+    payPref:p.pay_pref,debitOrder:p.debit_order,health:hu.filter(h=>h.user_id===p.id).map(h=>({at:h.created_at,text:h.body,orig:h.is_original}))});
 async function loadFull(){
-  const [st,pk,pr,hu,ln,sf]=await Promise.all([
+  const uid=session.user.id;
+  const [st,pk,own,ln,sf]=await Promise.all([
     q(sb.from('studios').select('*').order('name')),
     q(sb.from('packs').select('*').eq('active',true).order('price')),
-    q(sb.from('profiles').select('*')),
-    q(sb.from('health_updates').select('*').order('created_at')),
+    q(sb.from('profiles').select('*').eq('id',uid)),
     q(sb.from('studio_links').select('*')),
     q(sb.from('studio_staff').select('*'))]);
-  DB.staff=sf;
-  DB.studios=mapStudios(st,pk);
-  DB.users=pr.map(p=>({id:p.id,role:p.role,studioId:p.studio_id,name:p.name,surname:p.surname,idNumber:p.id_number||'',phone:p.phone||'',email:p.email,username:p.username,
-    popiaAt:p.popia_at,waiverV:p.waiver_version,waiverAt:p.waiver_at,membership:{packId:p.pack_id,startedAt:p.member_since,noticeAt:p.notice_at,endsAt:p.ends_at},
-    payPref:p.pay_pref,debitOrder:p.debit_order,health:hu.filter(h=>h.user_id===p.id).map(h=>({at:h.created_at,text:h.body,orig:h.is_original}))}));
+  DB.staff=sf;DB.studios=mapStudios(st,pk);
+  const o=own[0]||null,sid=o&&o.studio_id;
+  const ownerHere=o&&sid&&sf.some(r=>r.user_id===uid&&r.studio_id===sid&&r.role==='owner'&&r.status==='active');
+  let pr=own;
+  if(o&&o.role==='franchise')pr=await q(sb.from('profiles').select('*'));
+  else if(ownerHere){const ids=[...new Set([uid,...sf.filter(r=>r.studio_id===sid).map(r=>r.user_id)])];
+    pr=await q(sb.from('profiles').select('*').or(`studio_id.eq.${sid},id.in.(${ids.join(',')})`))}
+  const hu=pr.length>1?await q(sb.from('health_updates').select('*').order('created_at')):(o&&o.role==='attendee'?await q(sb.from('health_updates').select('*').eq('user_id',uid).order('created_at')):[]);
+  const keep=new Set(pr.map(p=>p.id));
+  DB.users=pr.map(p=>mapUser(p,hu.filter(h=>keep.has(h.user_id))));
   DB.links=ln;
   me=session?user(session.user.id)||null:null;lastFull=Date.now();
   // a person can own one studio and coach at another: what they can do follows the studio they have selected
@@ -218,7 +228,7 @@ async function loadFull(){
 // weeks on screen: the owner's schedule week, and for the franchise also the dashboard week
 function weekRanges(){
   const out=[];const vw=monday(addDays(new Date(),weekOff*7));
-  if(me&&me.studioId)out.push({from:vw,studio:me.role==='franchise'?me.studioId:null});
+  if(me&&me.studioId)out.push({from:vw,studio:me.role==='attendee'?null:me.studioId});
   if(me&&me.role==='franchise')out.push({from:monday(addDays(new Date(),dashWeek*7)),studio:null});
   return out;
 }
@@ -248,7 +258,10 @@ async function loadLight(){
   const [bk,pay,al]=await Promise.all([q(bq),q(pq),
     q(sb.from('notifications').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(20))]);
   DB.bookings=bk.map(b=>({id:b.id,userId:b.user_id,studioId:b.studio_id,date:b.class_date,hour:b.start_min,status:b.status,attended:b.attended,at:b.created_at}));
-  DB.payments=pay.map(p=>({id:p.id,userId:p.user_id,key:p.period_key,amount:+p.amount,at:p.paid_at,method:p.method,ref:p.ref,by:p.recorded_by}));
+  if(me.role==='owner'){const miss=[...new Set(DB.bookings.map(b=>b.userId).filter(id=>!user(id)))];
+    if(miss.length){try{const [vp,vh]=await Promise.all([q(sb.from('profiles').select('*').in('id',miss)),q(sb.from('health_updates').select('*').in('user_id',miss).order('created_at'))]);
+      vp.forEach(p=>DB.users.push(mapUser(p,vh)))}catch(e){console.warn(e)}}}
+  DB.payments=pay.filter(p=>me.role!=='owner'||user(p.user_id)).map(p=>({id:p.id,userId:p.user_id,key:p.period_key,amount:+p.amount,at:p.paid_at,method:p.method,ref:p.ref,by:p.recorded_by}));
   DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at}));
   DB.counts={};DB.countWeeks={};lastLight=Date.now();
 }
@@ -319,7 +332,10 @@ async function disablePush(){try{const reg=await navigator.serviceWorker.ready;c
 function pushCard(){
   if(pushOn)return `<div class="card"><h3>Phone notifications</h3><p class="mute" style="margin-top:0">On for this phone. ${me.role==='attendee'?'You get class reminders, cancellations and payment receipts.':'You get bookings, cancellations, health updates and a summary of tomorrow\'s classes every evening.'}</p><button class="sec sm" data-push="off">Turn off on this phone</button></div>`;
   return `<div class="card" style="border-color:var(--cy)"><h3>Turn on phone notifications</h3><p class="mute" style="margin-top:0">${me.role==='attendee'?'Get reminders before your classes, and a message if a class is cancelled.':'Get a message when members book or cancel, and a summary of tomorrow\'s classes every evening.'}${isIOS&&!standalone()?' On iPhone, first add the app to your Home Screen.':''}</p><button data-push="on">Turn on notifications</button></div>`}
-function notesCard(n){const list=(DB.notes||[]).slice(0,n||5);if(!list.length)return'';
+function notesHere(){if(!me||me.role==='attendee')return DB.notes||[];
+  const other=myStaff().filter(r=>r.status==='active'&&r.studio_id!==me.studioId).map(r=>(studio(r.studio_id)||{}).name).filter(Boolean);
+  return (DB.notes||[]).filter(n=>!other.some(nm=>n.title===nm||n.title==='Tomorrow at '+nm))}
+function notesCard(n){const list=notesHere().slice(0,n||5);if(!list.length)return'';
   return `<div class="card"><h3>Latest notifications</h3>${list.map(x=>`<div class="note"><b>${esc(x.title)}</b> <span class="mute">${fmtDT(x.at)}</span><div>${esc(x.text)}</div></div>`).join('')}</div>`}
 const pushNudge=()=>{let dismissed=false;try{dismissed=localStorage.getItem('ja_push_nudge')==='1'}catch(e){}return !pushOn&&!dismissed?pushCard().replace('</button></div>',`</button> <button class="sec sm" data-push="later">Not now</button></div>`):''};
 // ---------- show / hide password ----------
