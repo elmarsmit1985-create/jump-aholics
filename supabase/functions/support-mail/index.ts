@@ -27,14 +27,13 @@ Deno.serve(async (req) => {
     if (error || !r) return json({ error: "request not found" }, 404);
     const to = settings.support_email || "info.ecsafrica@gmail.com";
     const when = new Date(r.created_at).toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" });
-    const wa = r.phone ? `https://wa.me/${String(r.phone).replace(/\D/g, "").replace(/^0/, "27")}` : null;
     const row = (k: string, v: unknown) => v ? `<tr><td style="padding:4px 12px 4px 0;color:#666">${k}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>` : "";
     const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#12132a">
       <h2 style="margin:0 0 4px;color:#d10a99">${esc(r.ref)} · ${esc(r.topic)}</h2>
       <p style="margin:0 0 16px;color:#666">Sent from the Jump-Aholics app on ${esc(when)}</p>
       <div style="white-space:pre-wrap;background:#f6f2f7;border-left:4px solid #f50ab4;padding:12px 16px;margin:0 0 16px">${esc(r.message)}</div>
       <table style="border-collapse:collapse;font-size:14px">${row("Name", r.name)}${row("Role", r.role)}${row("Studio", r.studio)}${row("Email", r.email)}${row("Phone", r.phone)}${row("Device", r.device)}</table>
-      <p style="margin:16px 0 0;font-size:14px">${r.email ? "Reply to this email to answer them directly." : ""}${wa ? ` <a href="${wa}">WhatsApp ${esc(r.name)}</a>` : ""}</p></div>`;
+      <p style="margin:16px 0 0;font-size:14px;color:#666">${r.user_id ? "Reply from the Support tab in the app: your reply appears in their notifications." : "Sent from the sign-in screen (not signed in)" + (r.email ? ": reply to this email to answer them." : ".")}</p></div>`;
 
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",

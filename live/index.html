@@ -90,6 +90,10 @@ details.ann{border-top:1px solid var(--line);padding:.5rem 0}details.ann summary
 .wa:focus-visible{outline:3px solid var(--cy);outline-offset:2px}
 .pw{position:relative}.pw input{padding-right:3rem}
 .pw .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-height:40px;width:40px;padding:0;background:transparent;color:var(--mute);border-radius:8px;display:flex;align-items:center;justify-content:center}
+.tk{display:block;width:100%;text-align:left;color:var(--ink);font:inherit;cursor:pointer}
+.tkmsg{font-size:.88rem;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:pre-wrap}
+.tkbody{white-space:pre-wrap;background:rgba(245,10,180,.08);border-left:4px solid var(--or);padding:.7rem .9rem;border-radius:6px;margin-bottom:.6rem}
+.tkrep{white-space:pre-wrap;background:rgba(61,217,235,.1);border-left:4px solid var(--cy);padding:.6rem .9rem;border-radius:6px;margin-bottom:.6rem}
 .pw .eye:hover,.pw .eye[aria-pressed="true"]{color:var(--ink)}
 .tickgrid{display:grid;gap:.15rem .5rem;margin:.2rem 0}
 .tickgrid.days{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -240,6 +244,13 @@ function weekRanges(){
 }
 async function loadLight(){
   if(!me)return;
+  if(me.role==='support'){
+    const [tk,rp,al]=await Promise.all([q(sb.from('support_requests').select('*').order('created_at',{ascending:false}).limit(300)),
+      q(sb.from('support_replies').select('*').order('created_at')),
+      q(sb.from('notifications').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(20))]);
+    DB.tickets=tk;DB.replies=rp;DB.bookings=[];DB.payments=[];
+    DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at}));
+    DB.counts={};DB.countWeeks={};lastLight=Date.now();return}
   if(me.role==='coach'){
     const vw=monday(addDays(new Date(),weekOff*7));
     const [rows,al]=await Promise.all([q(sb.rpc('coach_roster',{p_from:dk(vw),p_to:dk(addDays(vw,6))})),
@@ -389,8 +400,9 @@ const isPhone=/Android|iPhone|iPad|iPod|Mobile/i.test(UA)||(/Macintosh/.test(UA)
 const samsung=/SamsungBrowser/i.test(UA);
 const inAppBrowser=/FBAN|FBAV|FB_IAB|Instagram|Line\/|; wv\)|GSA\//i.test(UA);
 const authLink=/access_token|type=recovery|error_description/.test(location.hash)||/[?&]code=/.test(location.search);
+let supportCode=(new URLSearchParams(location.search).get('support')||'').trim();
 let gateTried=false,gateDone=false;
-function gated(){let skip=false;try{skip=sessionStorage.getItem('ja_browser')==='1'}catch(e){}return isPhone&&!standalone()&&!authLink&&!skip}
+function gated(){if(supportCode)return false;let skip=false;try{skip=sessionStorage.getItem('ja_browser')==='1'}catch(e){}return isPhone&&!standalone()&&!authLink&&!skip}
 function gateView(){
   $('#hdr').hidden=true;$('#tabs').hidden=true;
   const iosSafari=isIOS&&!/CriOS|FxiOS|EdgiOS/i.test(UA);
@@ -414,6 +426,7 @@ document.addEventListener('click',async e=>{const g=e.target.closest('[data-gate
 addEventListener('appinstalled',()=>{if(gated()){gateDone=true;gateView()}});
 function loginView(msg){
   if(gated())return gateView();
+  if(supportCode&&!msg)return supportSetupView();
   $('#hdr').hidden=true;$('#tabs').hidden=true;
   $('#view').innerHTML=`<div class="login"><img class="logo" src="${LOGO}" alt="SA Jump-Aholics logo">
   <h1 style="text-align:center;color:var(--or)">Jump-Aholics</h1><p class="mute" style="text-align:center">Rebounding fitness studios</p>
@@ -560,7 +573,7 @@ async function regView(){
 }
 
 // ---------- shell ----------
-const TABS={attendee:[['book','Book'],['mine','My bookings'],['profile','Profile']],owner:[['schedule','Schedule'],['members','Members'],['settings','Studio settings']],franchise:[['dash','Dashboard'],['studios','Studios']],coach:[['schedule','Classes']],demo:[['book','Demo class'],['mine','My booking']]};
+const TABS={attendee:[['book','Book'],['mine','My bookings'],['profile','Profile']],owner:[['schedule','Schedule'],['members','Members'],['settings','Studio settings']],franchise:[['dash','Dashboard'],['studios','Studios']],coach:[['schedule','Classes']],demo:[['book','Demo class'],['mine','My booking']],support:[['tickets','Support tickets']]};
 // the franchise owner also runs her own studio: admin tabs plus her studio's tabs
 const tabsFor=u=>u.role==='franchise'&&runsStudio(u)?[['dash','Dashboard'],['studios','Studios'],['schedule','My studio'],['members','Members'],['settings','Settings']]:TABS[u.role];
 const myStaff=()=>me?(DB.staff||[]).filter(r=>r.user_id===me.id):[];
@@ -571,14 +584,15 @@ function render(){
   if(!me){$('#view').innerHTML=`<div class="login"><div class="card mute">Loading your account…</div></div>`;return}
   $('#hdr').hidden=false;$('#hlogo').src=LOGO;
   const st=me.studioId?studio(me.studioId):null;
-  $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Co-owner (pending)',coach:'Coach',pending_coach:'Coach (pending)',demo:'Demo visitor',attendee:'Member'}[me.role]}${st?' · '+st.name:''}`;
+  $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Co-owner (pending)',coach:'Coach',pending_coach:'Coach (pending)',demo:'Demo visitor',attendee:'Member',support:'Support'}[me.role]}${st?' · '+st.name:''}`;
   if(me.role==='pending_owner'||me.role==='pending_coach')return pendingView(st);
   if(me.role==='attendee'&&!me.studioId)return waitView();
-  if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash',coach:'schedule',demo:'book'}[me.role];
+  if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash',coach:'schedule',demo:'book',support:'tickets'}[me.role];
   $('#tabs').hidden=false;
   $('#tabs').innerHTML=tabsFor(me).map(([k,l])=>`<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('');
-  ({book:bookView,mine:mineView,profile:profileView,schedule:scheduleView,members:membersView,settings:settingsView,dash:dashView,studios:studiosView})[tab]();
-  if(me.role!=='attendee'&&me.role!=='demo'&&!['dash','studios'].includes(tab))$('#view').insertAdjacentHTML('afterbegin',studioBar());
+  ({book:bookView,mine:mineView,profile:profileView,schedule:scheduleView,members:membersView,settings:settingsView,dash:dashView,studios:studiosView,tickets:ticketsView})[tab]();
+  $('#helpBtn').hidden=me.role==='support';
+  if(me.role!=='attendee'&&me.role!=='demo'&&me.role!=='support'&&!['dash','studios'].includes(tab))$('#view').insertAdjacentHTML('afterbegin',studioBar());
 }
 function pendingView(st){$('#tabs').hidden=true;
   if(st&&st.status==='active'||!st){$('#view').innerHTML=`<h2>${st?'Waiting for approval':'Not linked to a studio'}</h2><div class="card">${st?`<b>${esc(st.name)}</b> <span class="mute">${esc(st.town)}</span>
@@ -599,8 +613,8 @@ function deviceInfo(){const u=navigator.userAgent;const os=/iphone|ipad/i.test(u
 function helpModal(){let topic=me?'Booking':'Can\u2019t log in';const st=me&&studio(me.studioId);
   const who=me?`${esc(fullName(me))} · ${esc(({attendee:'Member',owner:'Studio owner',franchise:'Franchise owner',coach:'Coach',demo:'Demo visitor',pending_owner:'Co-owner (pending)',pending_coach:'Coach (pending)'})[me.role]||me.role)}${st?' · '+esc(st.name):''} · ${esc(deviceInfo())}`:'';
   modal(`<h3 style="margin-top:0">Help and support</h3>
-  <p class="mute" style="margin:0 0 .8rem">Tell us what went wrong or what you need. We'll get back to you by email or WhatsApp.</p>
-  ${me?'':`<div class="row"><div class="sp"><label for="hpN">Your name</label><input id="hpN" autocomplete="name"></div><div class="sp"><label for="hpP">Cellphone</label><input id="hpP" type="tel" autocomplete="tel"></div></div><label for="hpE">Email</label><input id="hpE" type="email" autocomplete="email">`}
+  <p class="mute" style="margin:0 0 .8rem">Tell us what went wrong or what you need. ${me?'Our reply will appear in your notifications in the app.':'We\u2019ll reply by email.'}</p>
+  ${me?'':`<label for="hpN">Your name</label><input id="hpN" autocomplete="name"><label for="hpE">Email</label><input id="hpE" type="email" autocomplete="email">`}
   <label>What is it about?</label><div class="hgrid">${HELP_TOPICS.map(t=>`<button type="button" class="role ${t===topic?'on':''}" data-htopic="${esc(t)}"><b>${esc(t)}</b></button>`).join('')}</div>
   <label for="hpM">Your message</label><textarea id="hpM" rows="5" maxlength="3000" placeholder="What happened, and what were you trying to do?"></textarea>
   ${me?`<div class="mute" style="font-size:.8rem;margin:.5rem 0 0;line-height:1.45">Sent with your details so we can help faster: <b style="color:var(--ink)">${who}</b></div>`:''}
@@ -609,16 +623,74 @@ function helpModal(){let topic=me?'Booking':'Can\u2019t log in';const st=me&&stu
   $$('[data-htopic]').forEach(b=>b.onclick=()=>{topic=b.dataset.htopic;$$('[data-htopic]').forEach(x=>x.classList.toggle('on',x===b))});
   $('#hpSend').onclick=async()=>{const v=id=>{const e=$(id);return e?e.value.trim():''};const er=t=>{$('#hpErr').textContent=t};
     if(!v('#hpM'))return er('Please type your message.');
-    if(!me){if(!v('#hpN'))return er('Please give your name.');if(!v('#hpE')&&!v('#hpP'))return er('Please give an email address or cellphone number so we can reply.');
+    if(!me){if(!v('#hpN'))return er('Please give your name.');if(!v('#hpE'))return er('Please give your email address so we can reply.');
       if(v('#hpE')&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('#hpE')))return er('That email address doesn\u2019t look right.')}
     const b=$('#hpSend');b.disabled=true;b.textContent='Sending…';
     try{const ref=await q(sb.rpc('submit_support',{p_topic:topic.replace('\u2019',"'"),p_message:v('#hpM'),p_device:deviceInfo(),p_name:me?null:v('#hpN'),p_email:me?null:v('#hpE')||null,p_phone:me?null:v('#hpP')||null}));
       modal(`<h3 style="margin-top:0">Message sent</h3><div style="text-align:center;padding:.6rem 0 .2rem"><div style="font-size:2.6rem;line-height:1">✅</div>
       <p style="margin:.6rem 0 .3rem;font-weight:600">Thanks${me?', '+esc(me.name):''}. We've got your message.</p>
-      <p class="mute" style="margin:0 0 1rem">We'll reply by email or WhatsApp, usually within one working day. Reference: <b style="color:var(--ink)">${esc(ref)}</b></p></div>
+      <p class="mute" style="margin:0 0 1rem">${me?'Our reply will appear in your notifications':'We\u2019ll reply by email'}, usually within one working day. Reference: <b style="color:var(--ink)">${esc(ref)}</b></p></div>
       <button style="width:100%" data-a="close">Done</button>`)}
     catch(e){b.disabled=false;b.textContent='Send';er(friendly(e.message||String(e)))}}}
 $('#helpBtn').onclick=helpModal;
+
+// ---------- Support login: tickets only ----------
+// Set up once from the private link ?support=CODE. The code is used up when the account is created.
+function supportSetupView(){
+  $('#hdr').hidden=true;$('#tabs').hidden=true;
+  $('#view').innerHTML=`<div class="login"><img class="logo" src="${LOGO}" alt="SA Jump-Aholics logo">
+  <h1 style="text-align:center;color:var(--or)">Support login</h1><p class="mute" style="text-align:center">One-time setup for the Jump-Aholics support account. This account only sees help and support tickets.</p>
+  <form id="sf" class="card"><div class="row"><div class="sp"><label for="sN">Name</label><input id="sN" autocomplete="given-name" required></div><div class="sp"><label for="sS">Surname</label><input id="sS" autocomplete="family-name" required></div></div>
+  <label for="sE">Email address</label><input id="sE" type="email" autocomplete="email" required>
+  <label for="sP">Password</label><input id="sP" type="password" autocomplete="new-password" minlength="8" required>
+  <label for="sP2">Confirm password</label><input id="sP2" type="password" autocomplete="new-password" required>
+  <div class="err" id="sErr"></div><button id="sBtn" style="width:100%;margin-top:1rem">Create support account</button>
+  <p style="text-align:center;margin:.8rem 0 0"><a href="${location.pathname}" style="color:var(--cy)">Already set up? Sign in</a></p></form></div>`;
+  addEyes();
+  $('#sf').onsubmit=async e=>{e.preventDefault();const v=id=>$(id).value.trim(),er=t=>{$('#sErr').textContent=t};
+    if($('#sP').value.length<8)return er('Use at least 8 characters for the password.');
+    if($('#sP').value!==$('#sP2').value)return er('The passwords do not match.');
+    const b=$('#sBtn');b.disabled=true;b.textContent='Creating account…';const em=v('#sE').toLowerCase();
+    const {data:res,error}=await sb.auth.signUp({email:em,password:$('#sP').value,options:{data:{signup_as:'support',support_code:supportCode,name:v('#sN'),surname:v('#sS')},emailRedirectTo:location.origin+location.pathname}});
+    if(error){b.disabled=false;b.textContent='Create support account';return er(/no longer valid/i.test(error.message||'')?'This setup link has expired or has already been used.':friendly(error))}
+    if(res&&res.user&&Array.isArray(res.user.identities)&&res.user.identities.length===0){b.disabled=false;b.textContent='Create support account';return er('That email address is already registered.')}
+    history.replaceState(null,'',location.pathname);supportCode='';
+    if(!res.session)loginView(`<b>Support account created.</b><br><span class="mute">We've sent a confirmation link to ${esc(em)}. Open it, then sign in here.</span>`)}}
+let tkFilter='open';
+const TK_LBL={open:'Open',answered:'Answered',closed:'Closed'};
+function ticketsView(){
+  const all=DB.tickets||[],n=k=>all.filter(t=>t.status===k).length;
+  const list=all.filter(t=>t.status===tkFilter);
+  $('#view').innerHTML=`<h2>Support tickets</h2>
+  <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-bottom:.8rem">${['open','answered','closed'].map(k=>`<button class="${k===tkFilter?'':'sec'} sm" data-tkf="${k}">${TK_LBL[k]} (${n(k)})</button>`).join('')}</div>
+  ${list.length?list.map(t=>{const rc=(DB.replies||[]).filter(r=>r.request_id===t.id).length;
+    return `<button class="card tk" data-tk="${t.id}"><div class="row"><b class="sp">${esc(t.ref)} · ${esc(t.topic)}</b><span class="mute" style="font-size:.8rem">${fmtDT(t.created_at)}</span></div>
+    <div style="margin:.2rem 0"><b>${esc(t.name||'?')}</b> <span class="mute">${esc([t.role,t.studio].filter(Boolean).join(' · '))}</span></div>
+    <div class="mute tkmsg">${esc(t.message)}</div>${rc?`<div class="mute" style="font-size:.8rem;margin-top:.3rem">${rc} repl${rc>1?'ies':'y'}</div>`:''}</button>`}).join('')
+   :`<div class="card mute">No ${TK_LBL[tkFilter].toLowerCase()} tickets.</div>`}`;
+  $$('[data-tkf]').forEach(b=>b.onclick=()=>{tkFilter=b.dataset.tkf;ticketsView()});
+  $$('[data-tk]').forEach(b=>b.onclick=()=>ticketModal(b.dataset.tk));
+}
+function ticketModal(id){const t=(DB.tickets||[]).find(x=>x.id===id);if(!t)return;
+  const reps=(DB.replies||[]).filter(r=>r.request_id===id);const inApp=!!t.user_id;
+  const row=(k,v)=>v?`<div><span class="mute">${k}:</span> ${esc(v)}</div>`:'';
+  modal(`<h3 style="margin-top:0">${esc(t.ref)} · ${esc(t.topic)}</h3>
+  <div style="font-size:.9rem;line-height:1.55;margin-bottom:.7rem"><div><b>${esc(t.name||'?')}</b></div>${row('Role',t.role)}${row('Studio',t.studio)}${row('Email',t.email)}${row('Phone',t.phone)}${row('Device',t.device)}${row('Sent',fmtDT(t.created_at))}</div>
+  <div class="tkbody">${esc(t.message)}</div>
+  ${reps.map(r=>`<div class="tkrep"><span class="mute" style="font-size:.78rem">Your reply · ${fmtDT(r.created_at)}</span><div>${esc(r.body)}</div></div>`).join('')}
+  ${inApp?`<label for="tkR">Reply</label><textarea id="tkR" rows="4" maxlength="3000" placeholder="Type your reply. It appears in ${esc((t.name||'their').split(' ')[0])}'s notifications."></textarea>
+   <div class="err" id="tkErr"></div>
+   <button id="tkSend" style="width:100%;margin-top:.6rem">Send reply</button>
+   ${t.status==='closed'?`<button class="sec" id="tkOpen" style="width:100%;margin-top:.5rem">Reopen ticket</button>`:`<button class="sec" id="tkClose" style="width:100%;margin-top:.5rem">${reps.length?'Close ticket':'Close without reply'}</button>`}`
+  :`<div class="card" style="margin:.8rem 0 0;font-size:.9rem">Sent from the sign-in screen, so there is no app account to reply to. Reply to the email in your support inbox.</div>
+   <button class="sec" id="${t.status==='closed'?'tkOpen':'tkClose'}" style="width:100%;margin-top:.6rem">${t.status==='closed'?'Reopen ticket':'Mark as closed'}</button>`}
+  <button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Back</button>`);
+  const go=async(fn,args,done)=>{try{await q(sb.rpc(fn,args));await loadLight();closeModal();toast(done);render()}catch(e){const x=$('#tkErr');x?x.textContent=friendly(e.message||String(e)):toast(friendly(e.message||String(e)))}};
+  if($('#tkSend'))$('#tkSend').onclick=()=>{const body=$('#tkR').value.trim();if(!body)return $('#tkErr').textContent='Type a reply first.';
+    $('#tkSend').disabled=true;go('reply_support',{p_request:id,p_body:body,p_close:false},'Reply sent to '+(t.name||'them'))};
+  if($('#tkClose'))$('#tkClose').onclick=()=>go('set_support_status',{p_request:id,p_status:'closed'},'Ticket closed');
+  if($('#tkOpen'))$('#tkOpen').onclick=()=>go('set_support_status',{p_request:id,p_status:'open'},'Ticket reopened');
+}
 document.addEventListener('click',e=>{const h=e.target.closest('[data-help]');if(h){e.preventDefault();helpModal()}});
 
 // ---- South African public holidays (Public Holidays Act 36 of 1994): fixed days, Easter-based days,
