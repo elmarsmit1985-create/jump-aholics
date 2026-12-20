@@ -40,7 +40,9 @@ Deno.serve(async (req) => {
     const { data: subs } = await sb.from("push_subscriptions").select("*").eq("user_id", n.user_id);
 
     webpush.setVapidDetails("mailto:info@ecsafrica.co.za", cfg.vapid_public, cfg.vapid_private);
-    const payload = JSON.stringify({ title: n.title, body: n.body, url: APP_URL, tag: n.id });
+    // announcements with a Read button carry a signed token so the button works from the lock screen
+    const ack = n.data && n.data.ann ? { ann: n.data.ann, uid: n.data.uid, tok: n.data.tok } : undefined;
+    const payload = JSON.stringify({ title: n.title, body: n.body, url: APP_URL, tag: n.id, ack });
     let sent = 0, removed = 0;
     for (const s of subs ?? []) {
       try {
