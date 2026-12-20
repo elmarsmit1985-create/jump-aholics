@@ -400,9 +400,12 @@ const isPhone=/Android|iPhone|iPad|iPod|Mobile/i.test(UA)||(/Macintosh/.test(UA)
 const samsung=/SamsungBrowser/i.test(UA);
 const inAppBrowser=/FBAN|FBAV|FB_IAB|Instagram|Line\/|; wv\)|GSA\//i.test(UA);
 const authLink=/access_token|type=recovery|error_description/.test(location.hash)||/[?&]code=/.test(location.search);
+// The support setup link is remembered on the phone, so the installed app (opened from the home screen) finishes the setup.
 let supportCode=(new URLSearchParams(location.search).get('support')||'').trim();
+try{if(supportCode)localStorage.setItem('ja_support_code',supportCode);else supportCode=localStorage.getItem('ja_support_code')||''}catch(e){}
+function forgetSupportCode(){supportCode='';try{localStorage.removeItem('ja_support_code')}catch(e){}if(/[?&]support=/.test(location.search))history.replaceState(null,'',location.pathname)}
 let gateTried=false,gateDone=false;
-function gated(){if(supportCode)return false;let skip=false;try{skip=sessionStorage.getItem('ja_browser')==='1'}catch(e){}return isPhone&&!standalone()&&!authLink&&!skip}
+function gated(){let skip=false;try{skip=sessionStorage.getItem('ja_browser')==='1'}catch(e){}return isPhone&&!standalone()&&!authLink&&!skip}
 function gateView(){
   $('#hdr').hidden=true;$('#tabs').hidden=true;
   const iosSafari=isIOS&&!/CriOS|FxiOS|EdgiOS/i.test(UA);
@@ -416,6 +419,7 @@ function gateView(){
     <p class="mute" style="margin:.8rem 0 0">Already installed? Open Jump-Aholics from your home screen.</p></div>`;
   $('#view').innerHTML=`<div class="login"><img class="logo" src="${LOGO}" alt="SA Jump-Aholics logo">
   <h1 style="text-align:center;color:var(--or)">Jump-Aholics</h1><p class="mute" style="text-align:center">Rebounding fitness studios</p>
+  ${supportCode&&!gateDone?`<div class="card" style="border-color:var(--cy)"><b>Support account setup</b><p class="mute" style="margin:.3rem 0 0">Install the app, then open Jump-Aholics from your home screen to finish setting up your support login.</p></div>`:''}
   ${gateDone?'':`<p style="text-align:center">Install the app on your phone to book classes and manage your studio. Do it once — after that it opens full screen from your home screen.</p>`}
   ${body}${(gateTried||isIOS||inAppBrowser)&&!gateDone?`<p style="text-align:center;margin-top:1rem"><a href="#" data-gate="browser" class="mute">Can't install? Continue in the browser</a></p>`:''}</div>`;
 }
@@ -645,16 +649,17 @@ function supportSetupView(){
   <label for="sP">Password</label><input id="sP" type="password" autocomplete="new-password" minlength="8" required>
   <label for="sP2">Confirm password</label><input id="sP2" type="password" autocomplete="new-password" required>
   <div class="err" id="sErr"></div><button id="sBtn" style="width:100%;margin-top:1rem">Create support account</button>
-  <p style="text-align:center;margin:.8rem 0 0"><a href="${location.pathname}" style="color:var(--cy)">Already set up? Sign in</a></p></form></div>`;
+  <p style="text-align:center;margin:.8rem 0 0"><a href="#" id="sDone" style="color:var(--cy)">Already set up? Sign in</a></p></form></div>`;
   addEyes();
+  $('#sDone').onclick=e=>{e.preventDefault();forgetSupportCode();loginView()};
   $('#sf').onsubmit=async e=>{e.preventDefault();const v=id=>$(id).value.trim(),er=t=>{$('#sErr').textContent=t};
     if($('#sP').value.length<8)return er('Use at least 8 characters for the password.');
     if($('#sP').value!==$('#sP2').value)return er('The passwords do not match.');
     const b=$('#sBtn');b.disabled=true;b.textContent='Creating account…';const em=v('#sE').toLowerCase();
     const {data:res,error}=await sb.auth.signUp({email:em,password:$('#sP').value,options:{data:{signup_as:'support',support_code:supportCode,name:v('#sN'),surname:v('#sS')},emailRedirectTo:location.origin+location.pathname}});
-    if(error){b.disabled=false;b.textContent='Create support account';return er(/no longer valid/i.test(error.message||'')?'This setup link has expired or has already been used.':friendly(error))}
+    if(error){b.disabled=false;b.textContent='Create support account';if(/no longer valid/i.test(error.message||''))forgetSupportCode();return er(/no longer valid/i.test(error.message||'')?'This setup link has expired or has already been used.':friendly(error))}
     if(res&&res.user&&Array.isArray(res.user.identities)&&res.user.identities.length===0){b.disabled=false;b.textContent='Create support account';return er('That email address is already registered.')}
-    history.replaceState(null,'',location.pathname);supportCode='';
+    forgetSupportCode();
     if(!res.session)loginView(`<b>Support account created.</b><br><span class="mute">We've sent a confirmation link to ${esc(em)}. Open it, then sign in here.</span>`)}}
 let tkFilter='open';
 const TK_LBL={open:'Open',answered:'Answered',closed:'Closed'};
