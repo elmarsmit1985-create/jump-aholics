@@ -612,8 +612,11 @@ function render(){
   if(!me){$('#view').innerHTML=`<div class="login"><div class="card mute">Loading your account…</div></div>`;return}
   $('#hdr').hidden=false;$('#hlogo').src=LOGO;
   const st=me.studioId?studio(me.studioId):null;
-  $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Co-owner (pending)',coach:'Coach',pending_coach:'Coach (pending)',demo:'Demo visitor',attendee:'Member',support:'Support'}[me.role]}${st?' · '+st.name:''}`;
+  $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Co-owner (pending)',coach:'Coach',pending_coach:'Coach (pending)',pending_member:'Member (awaiting approval)',demo:'Demo visitor',attendee:'Member',support:'Support'}[me.role]}${st?' · '+st.name:''}`;
   if(me.role==='pending_owner'||me.role==='pending_coach')return pendingView(st);
+  if(me.role==='pending_member'){$('#tabs').hidden=true;$('#view').innerHTML=`<h2>Waiting for approval</h2><div class="card">${st?`<b>${esc(st.name)}</b> <span class="mute">${esc(st.town)}</span>`:''}
+    <p>Thanks for registering. Your registration needs the studio's approval before you can book classes. The studio's owners have been notified, and you'll get a notification here as soon as they approve it.</p>
+    <button class="sec" id="chk">Check again</button></div>`;$('#chk').onclick=()=>refresh(true);return}
   if(me.role==='attendee'&&!me.studioId)return waitView();
   if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash',coach:'schedule',demo:'book',support:'tickets'}[me.role];
   $('#tabs').hidden=false;
@@ -639,7 +642,7 @@ function deviceInfo(){const u=navigator.userAgent;const os=/iphone|ipad/i.test(u
   const br=/samsungbrowser/i.test(u)?'Samsung Internet':/edg\//i.test(u)?'Edge':/crios|chrome/i.test(u)?'Chrome':/safari/i.test(u)?'Safari':/firefox/i.test(u)?'Firefox':'browser';
   return `${os} · ${br}${standalone()?' · installed app':''}`}
 function helpModal(){let topic=me?'Booking':'Can\u2019t log in';const st=me&&studio(me.studioId);
-  const who=me?`${esc(fullName(me))} · ${esc(({attendee:'Member',owner:'Studio owner',franchise:'Franchise owner',coach:'Coach',demo:'Demo visitor',pending_owner:'Co-owner (pending)',pending_coach:'Coach (pending)'})[me.role]||me.role)}${st?' · '+esc(st.name):''} · ${esc(deviceInfo())}`:'';
+  const who=me?`${esc(fullName(me))} · ${esc(({attendee:'Member',owner:'Studio owner',franchise:'Franchise owner',coach:'Coach',demo:'Demo visitor',pending_owner:'Co-owner (pending)',pending_coach:'Coach (pending)',pending_member:'Member (awaiting approval)'})[me.role]||me.role)}${st?' · '+esc(st.name):''} · ${esc(deviceInfo())}`:'';
   modal(`<h3 style="margin-top:0">Help and support</h3>
   <p class="mute" style="margin:0 0 .8rem">Tell us what went wrong or what you need. ${me?'Our reply will appear in your notifications in the app.':'We\u2019ll reply by email.'}</p>
   ${me?'':`<label for="hpN">Your name</label><input id="hpN" autocomplete="name"><label for="hpE">Email</label><input id="hpE" type="email" autocomplete="email">`}
@@ -936,12 +939,30 @@ function memberCard(u,canPay){const pk=packOf(u),pay=payOf(u,new Date()),paid=!!
   ${pk?(canPay?`<button class="sm ${paid?'yes':''}" data-pay="${u.id}">${paid?'Paid ✓ · '+pm:'Mark paid'}</button>`:`<span class="tag" style="${paid?'color:var(--ok)':'color:#ffc04d'}">${paid?'paid · '+pm:'unpaid'}</span>`):''}<button class="sm sec" data-member="${u.id}">${open?'Hide':'Details'}</button></div>
   ${open?`<div class="mute" style="margin-top:.6rem">${u.idNumber?'ID '+esc(u.idNumber)+' · ':''}${esc(u.email)}<br>Member since ${fmtDT(u.membership.startedAt)}${u.membership.endsAt?' · ends '+fmtD(new Date(u.membership.endsAt)):''}<br>POPIA consent ${fmtDT(u.popiaAt)} · Waiver v${u.waiverV||'—'} accepted ${fmtDT(u.waiverAt)}</div>
   ${canPay&&st?`<div class="row" style="margin-top:.6rem"><div class="sp"><label for="mp_${u.id}">Membership pack</label><select id="mp_${u.id}"><option value="">— none —</option>${st.packs.map(p=>`<option value="${esc(p.id)}" ${pk&&pk.id===p.id?'selected':''}>${esc(p.name)} — ${R(p.price)}</option>`).join('')}</select></div><button class="sm" data-setpack="${u.id}" style="align-self:flex-end">Save</button></div>`:''}
-  <h3 style="margin-top:.8rem">Health history</h3>${healthHist(u)}`:''}</div>`}
+  <h3 style="margin-top:.8rem">Health history</h3>${healthHist(u)}
+  ${canPay?`<button class="sm sec" data-mremove="${u.id}" style="margin-top:.8rem;color:var(--bad);border-color:var(--bad)">Remove member</button>`:''}`:''}</div>`}
+const MHIST={};
+document.addEventListener('click',e=>{if(!me||!runsStudio(me))return;
+  const rm=e.target.closest('[data-mremove]');if(rm){const u=user(rm.dataset.mremove);if(!u)return;
+    modal(`<h3 style="margin-top:0">Remove ${esc(fullName(u))}?</h3>
+    <p class="mute" style="margin-top:0">Their login, bookings and payment history are deleted and they can no longer book. Their signed waiver and health declaration are kept under Studio settings → Waivers kept.</p>
+    <p class="mute">If they register again with the same ID number, you'll get a notification to approve or decline them.</p>
+    <label for="rmWhy">Reason (only owners see this)</label><textarea id="rmWhy" rows="2" maxlength="300" placeholder="e.g. Membership not paid"></textarea><div class="err" id="rmErr"></div>
+    <button id="rmGo" style="width:100%;margin-top:.8rem;background:var(--bad)">Remove member</button><button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Cancel</button>`);
+    $('#rmGo').onclick=async()=>{$('#rmGo').disabled=true;try{await q(sb.rpc('remove_member',{p_user:u.id,p_reason:$('#rmWhy').value.trim()||null}))}catch(err){$('#rmGo').disabled=false;return $('#rmErr').textContent=friendly(err.message||String(err))}
+      closeModal();openMember=null;await act(async()=>{},`${fullName(u)} removed`)};return}
+  const ap=e.target.closest('[data-mapprove]');if(ap){const u=user(ap.dataset.mapprove);act(async()=>{await q(sb.rpc('approve_member',{p_user:u.id}))},`${u?u.name:'Member'} approved and can book again`);return}
+  const dc=e.target.closest('[data-mdecline]');if(dc){const u=user(dc.dataset.mdecline);ask(`Decline ${fullName(u)}'s registration? Their login is deleted; their signed waiver is kept.`,()=>act(async()=>{await q(sb.rpc('decline_member',{p_user:u.id}))},'Registration declined'));return}
+});
 function membersView(){
   const st=studio(me.studioId),ms=DB.users.filter(u=>u.role==='attendee'&&u.studioId===st.id).sort((a,b)=>a.name.localeCompare(b.name));
   const unpaid=ms.filter(u=>packOf(u)&&!isPaid(u,new Date())).length;
-  const demos=DB.users.filter(u=>u.role==='demo'&&u.studioId===st.id);
-  $('#view').innerHTML=`${demos.length?`<h2>Demo visitors (${demos.length})</h2><p class="mute" style="margin-top:0">Trying a class. Removed automatically unless they join; their signed waiver is kept under Studio settings → Demo waivers.</p>${demos.map(u=>`<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> <span class="tag" style="color:var(--or)">demo</span> ${hasHealth(u)?`<button class="sm sec" data-health="${u.id}" aria-label="Health notes"><span class="warn">⚠</span></button>`:''}<div class="mute">${esc(u.phone)} · signed up ${fmtDT(u.createdAt)} · removed ${fmtDT(demoExpiry(u))}</div></div>${waBtn(u.phone,`Hi ${u.name}, this is ${st.name}. Thanks for trying a class! `,'WhatsApp')}</div></div>`).join('')}`:''}<h2>Members</h2><p class="mute">${ms.length} members · ${unpaid} with payment outstanding for the current week/month. Tap “Mark paid” when someone pays cash, EFT or on the card machine.</p>${ms.map(u=>memberCard(u,true)).join('')||'<div class="card mute">No members yet. Share the app link so members can register at your studio.</div>'}`;
+  const demos=DB.users.filter(u=>u.role==='demo'&&u.studioId===st.id),waiting=DB.users.filter(u=>u.role==='pending_member'&&u.studioId===st.id);
+  waiting.forEach(u=>{if(!(u.id in MHIST)){MHIST[u.id]=null;sb.rpc('member_history',{p_user:u.id}).then(({data})=>{MHIST[u.id]=data||[];if(tab==='members')membersView()})}});
+  $('#view').innerHTML=`${waiting.length?`<h2>Waiting for approval (${waiting.length})</h2><p class="mute" style="margin-top:0">These people registered with an ID number that was removed from a studio before. They can't book until you approve them.</p>${waiting.map(u=>{const h=MHIST[u.id];
+    return `<div class="card" style="border-color:#ffc04d"><b>${esc(fullName(u))}</b> <span class="tag" style="color:#ffc04d">re-registered</span><div class="mute">ID ${esc(u.idNumber||'—')} · ${esc(u.phone)} · ${esc(u.email)}<br>Registered ${fmtDT(u.createdAt)}</div>
+    <div style="margin:.5rem 0;font-size:.9rem">${h===null||h===undefined?'<span class="mute">Checking history…</span>':h.length?h.map(x=>`✓ ID verified: ${x.outcome==='declined'?'declined at':'removed from'} <b>${esc(x.studio||'a studio')}</b> on ${fmtD(new Date(x.removed_at))}${x.reason?` · <i>${esc(x.reason)}</i>`:''}${x.removed_by?` <span class="mute">(by ${esc(x.removed_by)})</span>`:''}`).join('<br>'):'<span class="mute">No earlier removal found.</span>'}</div>
+    <div class="row" style="gap:.5rem"><button class="sm" data-mapprove="${u.id}">Approve</button><button class="sm sec" data-mdecline="${u.id}">Decline</button></div></div>`}).join('')}`:''}${demos.length?`<h2>Demo visitors (${demos.length})</h2><p class="mute" style="margin-top:0">Trying a class. Removed automatically unless they join; their signed waiver is kept under Studio settings → Waivers kept.</p>${demos.map(u=>`<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> <span class="tag" style="color:var(--or)">demo</span> ${hasHealth(u)?`<button class="sm sec" data-health="${u.id}" aria-label="Health notes"><span class="warn">⚠</span></button>`:''}<div class="mute">${esc(u.phone)} · signed up ${fmtDT(u.createdAt)} · removed ${fmtDT(demoExpiry(u))}</div></div>${waBtn(u.phone,`Hi ${u.name}, this is ${st.name}. Thanks for trying a class! `,'WhatsApp')}</div></div>`).join('')}`:''}<h2>Members</h2><p class="mute">${ms.length} members · ${unpaid} with payment outstanding for the current week/month. Tap “Mark paid” when someone pays cash, EFT or on the card machine.</p>${ms.map(u=>memberCard(u,true)).join('')||'<div class="card mute">No members yet. Share the app link so members can register at your studio.</div>'}`;
 }
 // ---- class timetable editor (draft kept until "Save class settings") ----
 let TT=null,ttDay=1,ttCopy=false;
@@ -1009,16 +1030,16 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-addstudio]
     closeModal();act(async()=>{await q(sb.rpc('add_studio',{p_name:v('#asn'),p_town:v('#ast'),p_address:v('#asa'),p_phone:v('#asp'),p_spots:Math.max(1,Math.min(150,+v('#asc')||10))}))},'Studio added. Set its class times, packs and prices in Studio settings.').then(ok=>{if(ok){tab='settings';selDay=dk(new Date());weekOff=0;TT=null;render()}})};
   const jg=$('#jsGo');if(jg)jg.onclick=()=>{const sid=$('#jsS').value,role=$('#jsR').value;closeModal();
     act(async()=>{await q(sb.rpc('join_studio',{p_studio:sid,p_role:role}))},'Request sent. You will be notified when an owner approves it.')}});
-const OUT={demo:'Trying',became_member:'Joined',expired:'Removed'};
+const OUT={demo:'Trying',became_member:'Joined',expired:'Demo ended',removed:'Member removed',declined:'Declined'};
 function waiverCsv(list){const rows=[['Studio','Name','Surname','ID number','Phone','Email','Health declaration','Waiver version','Waiver signed','POPIA consent','Demo class date','Time','Attended','Outcome','Closed']];
   list.forEach(w=>rows.push([(studio(w.studio_id)||{}).name||'',w.name,w.surname,w.id_number||'',w.phone||'',w.email||'',w.health||'',w.waiver_version||'',fmtDT(w.waiver_at),fmtDT(w.popia_at),w.class_date||'',w.class_time||'',w.attended===true?'Yes':w.attended===false?'No':'',OUT[w.outcome]||w.outcome,w.closed_at?fmtDT(w.closed_at):'']));
   return rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n')}
 function copyCsv(csv,label){navigator.clipboard.writeText(csv).then(()=>toast(label+' copied — paste into Excel'),()=>modal(`<h3>${esc(label)}</h3><textarea rows="8">${esc(csv)}</textarea><button style="width:100%;margin-top:1rem" data-a="close">Close</button>`))}
-function waiversCard(list,title){return `<div class="card"><h3>${title} (${list.length})</h3><p class="mute" style="margin-top:0">Signed health declarations and liability waivers from demo-class visitors. Kept after the demo account is removed.</p>
+function waiversCard(list,title){return `<div class="card"><h3>${title} (${list.length})</h3><p class="mute" style="margin-top:0">Signed health declarations and liability waivers from demo-class visitors and removed members. Kept after their account is removed.</p>
   ${list.slice(0,30).map(w=>`<div class="att"><div class="sp"><b>${esc(w.name+' '+w.surname)}</b> <span class="tag">${OUT[w.outcome]||w.outcome}</span><div class="mute">${esc(w.phone||'')} · waiver ${fmtDT(w.waiver_at)}${w.class_date?' · class '+esc(w.class_date+' '+(w.class_time||'')):''}${w.attended===true?' · attended':''}<br>Health: ${esc(w.health||'—')}</div></div></div>`).join('')||'<p class="mute">None yet.</p>'}
   ${list.length?`<button class="sec" data-waivercsv style="width:100%;margin-top:.6rem">Copy all as CSV (for Excel)</button>`:''}</div>`}
 document.addEventListener('click',e=>{if(!e.target.closest('[data-waivercsv]')||!me)return;
-  const list=me.role==='franchise'&&tab==='studios'?(DB.waivers||[]):(DB.waivers||[]).filter(w=>w.studio_id===me.studioId);copyCsv(waiverCsv(list),'Demo waivers')});
+  const list=me.role==='franchise'&&tab==='studios'?(DB.waivers||[]):(DB.waivers||[]).filter(w=>w.studio_id===me.studioId);copyCsv(waiverCsv(list),'Waivers')});
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id&&s.status==='active');
   const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
@@ -1026,7 +1047,7 @@ function settingsView(){
   <div class="card"><h3>Studio details</h3><label for="sdn">Studio name</label><input id="sdn" value="${esc(st.name)}"><label for="sdt">Town or suburb</label><input id="sdt" value="${esc(st.town)}">
   <label for="sda">Physical address</label><textarea id="sda" rows="2">${esc(st.address)}</textarea><label for="sdp">Studio contact number</label><input id="sdp" type="tel" value="${esc(st.phone)}">
   <button id="saveDet" style="margin-top:.6rem">Save details</button></div>
-  ${ownersCard(st)}${coachesCard(st)}${waiversCard((DB.waivers||[]).filter(w=>w.studio_id===st.id),'Demo waivers')}
+  ${ownersCard(st)}${coachesCard(st)}${waiversCard((DB.waivers||[]).filter(w=>w.studio_id===st.id),'Waivers kept')}
   <div class="card"><h3>Classes</h3><label for="sps">Spots per class</label><input id="sps" type="number" min="1" max="150" value="${st.spots}">
   <label>Class timetable</label><div id="ttEd">${ttEditor(st)}</div>
   <p class="mute" style="margin:.5rem 0 0">Removing a class time cancels members' future bookings in that class. They are notified, and you can WhatsApp them.</p>
@@ -1117,7 +1138,7 @@ function studiosView(){
   const list=activeStudios().slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
   $('#view').innerHTML=`<h2>Studios (${list.length})</h2><p class="mute" style="margin-top:0">Studio owners appear here automatically when they register, newest first.</p>
   ${list.map(studioCard).join('')||'<div class="card mute">No studios yet. Studio owners register from the app\'s sign-up page by choosing “Studio owner”.</div>'}
-  ${waiversCard(DB.waivers||[],'Demo waivers, all studios')}`;
+  ${waiversCard(DB.waivers||[],'Waivers kept, all studios')}`;
 }
 
 // ---------- start ----------
