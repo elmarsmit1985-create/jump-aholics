@@ -338,14 +338,21 @@ async function enablePush(){
   if(!pushSupported()){if(isIOS&&!standalone())return modal(`<h3>Add the app to your Home Screen first</h3><p>On iPhone, notifications only work once Jump-Aholics is on your Home Screen. In Safari tap <b>Share</b>, then <b>Add to Home Screen</b>, open the app from there, and tap “Turn on notifications” again.</p><button style="width:100%" data-a="close">OK</button>`);
     return toast('This browser can\'t show notifications. Try Chrome on Android, or the app on your iPhone Home Screen.')}
   try{
-    const perm=await Notification.requestPermission();if(perm!=='granted')return toast('Notifications are blocked. Allow them for this app in your phone\'s settings.');
+    const perm=await Notification.requestPermission();if(perm!=='granted')return pushHelp(perm);
     const key=await q(sb.rpc('vapid_public_key'));if(!key)return toast('Notifications are not set up yet. Please try again later.');
-    const reg=await navigator.serviceWorker.ready;
+    const reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,r)=>setTimeout(()=>r(new Error('The app is still loading. Close it completely, open it again and tap Turn on notifications.')),10000))]);
     const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)});
     const j=sub.toJSON();await q(sb.rpc('save_push_subscription',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth}));
     pushOn=true;toast('Notifications are on for this phone');render();
-  }catch(e){showErr(e)}
+  }catch(e){modal(`<h3>Notifications could not be turned on</h3><p class="mute">${esc(friendly(e.message||String(e)))}</p><button style="width:100%" data-a="close">OK</button>`)}
 }
+function pushHelp(perm){const samsung=/SamsungBrowser/i.test(navigator.userAgent);
+  modal(`<h3>Notifications are blocked on this phone</h3>
+  <p class="mute" style="margin-top:0">Your phone ${perm==='denied'?'has blocked':'did not allow'} notifications for Jump-Aholics, so it won't ask again. Allow them once, then tap Turn on notifications again:</p>
+  <ol class="steps">${samsung?`<li>Open <b>Samsung Internet</b>, tap <b>☰</b> (bottom right) → <b>Settings</b> → <b>Sites and downloads</b> → <b>Notifications</b>.</li><li>Find <b>elmarsmit1985-create.github.io</b> and switch it <b>on</b> (or remove it from Blocked).</li>`
+   :`<li>Press and hold the <b>Jump-Aholics</b> icon on your home screen → <b>App info</b> (ⓘ) → <b>Notifications</b> → switch <b>on</b>.</li><li>Or in Chrome: <b>⋮</b> → <b>Settings</b> → <b>Site settings</b> → <b>Notifications</b> → allow <b>elmarsmit1985-create.github.io</b>.</li>`}
+  <li>Close Jump-Aholics completely, open it again and tap <b>Turn on notifications</b>.</li></ol>
+  <button style="width:100%" data-a="close">OK</button>`)}
 async function disablePush(){try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();
   if(sub){await sb.from('push_subscriptions').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe()}pushOn=false;toast('Notifications turned off for this phone');render()}catch(e){showErr(e)}}
 function pushCard(){
