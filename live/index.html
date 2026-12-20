@@ -282,15 +282,15 @@ const myOpenAnn=()=>me?(DB.ann||[]).filter(a=>inAud(a,me)&&!(DB.acks||[]).some(k
 function showAnnouncement(){if(!me||$('#modal').style.display==='flex')return;const a=myOpenAnn()[0];if(!a)return;
   modal(`<div class="mute" style="font-size:.8rem">SA Jump-Aholics · ${fmtDT(a.created_at)}</div><h3 style="margin:.3rem 0 .6rem">${esc(a.title)}</h3>
   <div class="annbody">${esc(a.body).replace(/\n/g,'<br>')}</div>
-  <button id="annOk" style="width:100%;margin-top:1rem">I have read and accept</button>`,true);
+  <button id="annOk" style="width:100%;margin-top:1rem">${a.kind==='read'?'Read':'I have read and accept'}</button>`,true);
   $('#annOk').onclick=async()=>{const b=$('#annOk');b.disabled=true;b.textContent='Saving…';
     try{await q(sb.from('announcement_acks').insert({announcement_id:a.id,user_id:me.id}));(DB.acks=DB.acks||[]).push({announcement_id:a.id,user_id:me.id,accepted_at:new Date().toISOString()});closeModal();toast('Thank you');setTimeout(showAnnouncement,400)}
-    catch(e){if(/duplicate/i.test(e.message||'')){(DB.acks=DB.acks||[]).push({announcement_id:a.id,user_id:me.id});closeModal();return}b.disabled=false;b.textContent='I have read and accept';showErr(e)}}}
+    catch(e){if(/duplicate/i.test(e.message||'')){(DB.acks=DB.acks||[]).push({announcement_id:a.id,user_id:me.id});closeModal();return}b.disabled=false;b.textContent=a.kind==='read'?'Read':'I have read and accept';showErr(e)}}}
 function annCard(){const an=(DB.ann||[]).slice().reverse();if(!an.length)return '';
   return `<div class="card"><h3>Announcements</h3>${an.map(a=>{const aud=DB.users.filter(u=>!/^pending/.test(u.role)&&inAud(a,u)),ok=aud.filter(u=>(DB.acks||[]).some(k=>k.announcement_id===a.id&&k.user_id===u.id)),no=aud.filter(u=>!ok.includes(u));
-    return `<details class="ann"><summary><b>${esc(a.title)}</b> <span class="mute">· ${fmtD(new Date(a.created_at))} · ${ok.length} of ${aud.length} accepted</span></summary>
+    return `<details class="ann"><summary><b>${esc(a.title)}</b> <span class="mute">· ${fmtD(new Date(a.created_at))} · ${ok.length} of ${aud.length} ${a.kind==='read'?'read':'accepted'}</span></summary>
     <div class="mute" style="margin:.4rem 0">${esc(a.body).replace(/\n/g,'<br>')}</div>
-    ${no.length?`<div style="margin-top:.4rem"><b>Not yet accepted (${no.length})</b></div>${no.map(u=>`<div class="att"><span class="sp">${esc(fullName(u))} <span class="mute">${esc((studio(u.studioId)||{}).name||'')}</span></span>${waBtn(u.phone,`Hi ${u.name}, please open the Jump-Aholics app and accept the message "${a.title}". Thank you!`,'WhatsApp')}</div>`).join('')}`:'<div style="color:var(--ok)">Everyone has accepted.</div>'}</details>`}).join('')}</div>`}
+    ${no.length?`<div style="margin-top:.4rem"><b>Not yet ${a.kind==='read'?'read':'accepted'} (${no.length})</b></div>${no.map(u=>`<div class="att"><span class="sp">${esc(fullName(u))} <span class="mute">${esc((studio(u.studioId)||{}).name||'')}</span></span>${waBtn(u.phone,`Hi ${u.name}, please open the Jump-Aholics app and ${a.kind==='read'?'read':'accept'} the message "${a.title}". Thank you!`,'WhatsApp')}</div>`).join('')}`:`<div style="color:var(--ok)">Everyone has ${a.kind==='read'?'read it':'accepted'}.</div>`}</details>`}).join('')}</div>`}
 const reloadWeek=()=>{if(me&&me.role!=='attendee')refresh(false)};
 function friendly(e){const m=(e&&(e.message||e.error_description))||String(e);
   if(/Invalid login/i.test(m))return 'Incorrect email or password.';
