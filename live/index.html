@@ -349,8 +349,8 @@ async function enablePush(){
 async function disablePush(){try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();
   if(sub){await sb.from('push_subscriptions').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe()}pushOn=false;toast('Notifications turned off for this phone');render()}catch(e){showErr(e)}}
 function pushCard(){
-  if(pushOn)return `<div class="card"><h3>Phone notifications</h3><p class="mute" style="margin-top:0">On for this phone. ${me.role==='attendee'?'You get class reminders, cancellations and payment receipts.':'You get bookings, cancellations, health updates and a summary of tomorrow\'s classes every evening.'}</p><button class="sec sm" data-push="off">Turn off on this phone</button></div>`;
-  return `<div class="card" style="border-color:var(--cy)"><h3>Turn on phone notifications</h3><p class="mute" style="margin-top:0">${me.role==='attendee'?'Get reminders before your classes, and a message if a class is cancelled.':'Get a message when members book or cancel, and a summary of tomorrow\'s classes every evening.'}${isIOS&&!standalone()?' On iPhone, first add the app to your Home Screen.':''}</p><button data-push="on">Turn on notifications</button></div>`}
+  if(pushOn)return `<div class="card"><h3>Phone notifications</h3><p class="mute" style="margin-top:0">On for this phone. ${me.role==='support'?'You get an alert on this phone for every new support ticket.':me.role==='attendee'?'You get class reminders, cancellations and payment receipts.':'You get bookings, cancellations, health updates and a summary of tomorrow\'s classes every evening.'}</p><button class="sec sm" data-push="off">Turn off on this phone</button></div>`;
+  return `<div class="card" style="border-color:var(--cy)"><h3>Turn on phone notifications</h3><p class="mute" style="margin-top:0">${me.role==='support'?'Get an alert on this phone the moment a new support ticket comes in, as well as the email.':me.role==='attendee'?'Get reminders before your classes, and a message if a class is cancelled.':'Get a message when members book or cancel, and a summary of tomorrow\'s classes every evening.'}${isIOS&&!standalone()?' On iPhone, first add the app to your Home Screen.':''}</p><button data-push="on">Turn on notifications</button></div>`}
 function notesHere(){if(!me||me.role==='attendee')return DB.notes||[];
   const other=myStaff().filter(r=>r.status==='active'&&r.studio_id!==me.studioId).map(r=>(studio(r.studio_id)||{}).name).filter(Boolean);
   return (DB.notes||[]).filter(n=>!other.some(nm=>n.title===nm||n.title==='Tomorrow at '+nm))}
@@ -668,7 +668,7 @@ const TK_LBL={open:'Open',answered:'Answered',closed:'Closed'};
 function ticketsView(){
   const all=DB.tickets||[],n=k=>all.filter(t=>t.status===k).length;
   const list=all.filter(t=>t.status===tkFilter);
-  $('#view').innerHTML=`<h2>Support tickets</h2>
+  $('#view').innerHTML=`<h2>Support tickets</h2>${pushOn?`<p class="mute" style="margin:-.3rem 0 .7rem;font-size:.85rem">🔔 New-ticket alerts are on for this phone · <a href="#" data-push="off" style="color:var(--cy)">Turn off</a></p>`:pushCard()}
   <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-bottom:.8rem">${['open','answered','closed'].map(k=>`<button class="${k===tkFilter?'':'sec'} sm" data-tkf="${k}">${TK_LBL[k]} (${n(k)})</button>`).join('')}</div>
   ${list.length?list.map(t=>{const rc=(DB.replies||[]).filter(r=>r.request_id===t.id).length;
     return `<button class="card tk" data-tk="${t.id}"><div class="row"><b class="sp">${esc(t.ref)} · ${esc(t.topic)}</b><span class="mute" style="font-size:.8rem">${fmtDT(t.created_at)}</span></div>
