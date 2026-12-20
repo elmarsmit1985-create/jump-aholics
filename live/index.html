@@ -406,6 +406,8 @@ const authLink=/access_token|type=recovery|error_description/.test(location.hash
 let supportCode=(new URLSearchParams(location.search).get('support')||'').trim();
 try{if(supportCode)localStorage.setItem('ja_support_code',supportCode);else supportCode=localStorage.getItem('ja_support_code')||''}catch(e){}
 function forgetSupportCode(){supportCode='';try{localStorage.removeItem('ja_support_code')}catch(e){}if(/[?&]support=/.test(location.search))history.replaceState(null,'',location.pathname)}
+// check a support link straight away, so a used one is forgotten even on the install screen
+if(supportCode){const c0=supportCode;sb.rpc('support_code_valid',{p_code:c0}).then(({data,error})=>{if(error||data===true||c0!==supportCode)return;forgetSupportCode();if(gated())gateView()})}
 let gateTried=false,gateDone=false;
 function gated(){let skip=false;try{skip=sessionStorage.getItem('ja_browser')==='1'}catch(e){}return isPhone&&!standalone()&&!authLink&&!skip}
 function gateView(){
