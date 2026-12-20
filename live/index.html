@@ -432,7 +432,14 @@ document.addEventListener('click',async e=>{const g=e.target.closest('[data-gate
 addEventListener('appinstalled',()=>{if(gated()){gateDone=true;gateView()}});
 function loginView(msg){
   if(gated())return gateView();
-  if(supportCode&&!msg)return supportSetupView();
+  if(supportCode&&!msg){const code=supportCode;
+    $('#hdr').hidden=true;$('#tabs').hidden=true;$('#view').innerHTML=`<div class="login"><div class="card mute">Loading…</div></div>`;
+    // only show the setup page while the link is still unused; otherwise forget it and show the normal sign-in
+    sb.rpc('support_code_valid',{p_code:code}).then(({data,error})=>{if(code!==supportCode)return;
+      if(!error&&data===true)return supportSetupView();
+      const fromLink=/[?&]support=/.test(location.search);forgetSupportCode();
+      loginView(fromLink?'This support setup link has already been used. Sign in below.':undefined)});
+    return}
   $('#hdr').hidden=true;$('#tabs').hidden=true;
   $('#view').innerHTML=`<div class="login"><img class="logo" src="${LOGO}" alt="SA Jump-Aholics logo">
   <h1 style="text-align:center;color:var(--or)">Jump-Aholics</h1><p class="mute" style="text-align:center">Rebounding fitness studios</p>
