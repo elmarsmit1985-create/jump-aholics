@@ -96,6 +96,10 @@ details.ann{border-top:1px solid var(--line);padding:.5rem 0}details.ann summary
 .tkrep{white-space:pre-wrap;background:rgba(61,217,235,.1);border-left:4px solid var(--cy);padding:.6rem .9rem;border-radius:6px;margin-bottom:.6rem}
 .rep{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}.rep .role{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:.15rem;padding:.6rem .7rem}.rep .role small{color:var(--mute);font-size:.76rem;line-height:1.3}
 .replist{font-size:.92rem;line-height:1.7;max-height:40vh;overflow:auto}
+.note.bday{border:2px solid var(--or);border-radius:12px;padding:.6rem .75rem;margin:.3rem 0 .5rem;background:rgba(245,10,180,.08);animation:bdayGlow 1.8s ease-in-out infinite}
+.note.bday b{color:var(--or)}
+@keyframes bdayGlow{0%,100%{box-shadow:0 0 6px rgba(245,10,180,.45)}50%{box-shadow:0 0 18px 4px rgba(245,10,180,.85)}}
+@media (prefers-reduced-motion:reduce){.note.bday{animation:none;box-shadow:0 0 12px rgba(245,10,180,.7)}}
 .pw .eye:hover,.pw .eye[aria-pressed="true"]{color:var(--ink)}
 .tickgrid{display:grid;gap:.15rem .5rem;margin:.2rem 0}
 .tickgrid.days{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -251,7 +255,7 @@ async function loadLight(){
       q(sb.from('support_replies').select('*').order('created_at')),
       q(sb.from('notifications').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(20))]);
     DB.tickets=tk;DB.replies=rp;DB.bookings=[];DB.payments=[];
-    DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at}));
+    DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at,data:n.data||{}}));
     DB.counts={};DB.countWeeks={};lastLight=Date.now();return}
   if(me.role==='coach'){
     const vw=monday(addDays(new Date(),weekOff*7));
@@ -261,7 +265,7 @@ async function loadLight(){
     DB.users=DB.users.filter(u=>!u.rosterOnly);
     rows.forEach(b=>{if(!user(b.user_id))DB.users.push({id:b.user_id,rosterOnly:true,role:'attendee',studioId:b.visitor?null:b.studio_id,name:b.name,surname:b.surname,phone:b.phone||'',
       health:(b.health||[]).map(h=>({at:h.at,text:h.text,orig:h.orig})),membership:{}})});
-    DB.payments=[];DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at}));
+    DB.payments=[];DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at,data:n.data||{}}));
     DB.counts={};DB.countWeeks={};lastLight=Date.now();return}
   let bq=sb.from('bookings').select('*'),pq=sb.from('payments').select('*');
   if(me.role==='attendee')bq=bq.gte('class_date',dk(addDays(new Date(),-120)));
@@ -281,7 +285,7 @@ async function loadLight(){
     if(miss.length){try{const [vp,vh]=await Promise.all([q(sb.from('profiles').select('*').in('id',miss)),q(sb.from('health_updates').select('*').in('user_id',miss).order('created_at'))]);
       vp.forEach(p=>DB.users.push(mapUser(p,vh)))}catch(e){console.warn(e)}}}
   DB.payments=pay.filter(p=>me.role!=='owner'||user(p.user_id)).map(p=>({id:p.id,userId:p.user_id,key:p.period_key,amount:+p.amount,at:p.paid_at,method:p.method,ref:p.ref,by:p.recorded_by}));
-  DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at}));
+  DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at,data:n.data||{}}));
   DB.counts={};DB.countWeeks={};lastLight=Date.now();
 }
 async function loadAll(full=true){if(full||!lastFull||Date.now()-lastFull>15*60e3)await loadFull();await loadLight()}
@@ -360,9 +364,11 @@ function pushCard(){
   return `<div class="card" style="border-color:var(--cy)"><h3>Turn on phone notifications</h3><p class="mute" style="margin-top:0">${me.role==='support'?'Get an alert on this phone the moment a new support ticket comes in, as well as the email.':me.role==='attendee'?'Get reminders before your classes, and a message if a class is cancelled.':'Get a message when members book or cancel, and a summary of tomorrow\'s classes every evening.'}${isIOS&&!standalone()?' On iPhone, first add the app to your Home Screen.':''}</p><button data-push="on">Turn on notifications</button></div>`}
 function notesHere(){if(!me||me.role==='attendee')return DB.notes||[];
   const other=myStaff().filter(r=>r.status==='active'&&r.studio_id!==me.studioId).map(r=>(studio(r.studio_id)||{}).name).filter(Boolean);
-  return (DB.notes||[]).filter(n=>!other.some(nm=>n.title===nm||n.title==='Tomorrow at '+nm))}
-function notesCard(n){const list=notesHere().slice(0,n||5);if(!list.length)return'';
-  return `<div class="card"><h3>Latest notifications</h3>${list.map(x=>`<div class="note"><b>${esc(x.title)}</b> <span class="mute">${fmtDT(x.at)}</span><div>${esc(x.text)}</div></div>`).join('')}</div>`}
+  return (DB.notes||[]).filter(n=>!other.some(nm=>n.title===nm||n.title==='Tomorrow at '+nm)&&!(n.data&&n.data.kind==='birthday'&&n.data.studio_id&&me.studioId&&n.data.studio_id!==me.studioId))}
+// birthdays of today's members stay pinned at the top with a glowing pink border
+const isBday=x=>x.data&&x.data.kind==='birthday'&&dk(new Date(x.at))===dk(new Date());
+function notesCard(n){const all=notesHere(),b=all.filter(isBday),list=[...b,...all.filter(x=>!isBday(x)).slice(0,Math.max(0,(n||5)-b.length))];if(!list.length)return'';
+  return `<div class="card"><h3>Latest notifications</h3>${list.map(x=>`<div class="note${isBday(x)?' bday':''}"><b>${esc(x.title)}</b> <span class="mute">${fmtDT(x.at)}</span><div>${esc(x.text)}</div></div>`).join('')}</div>`}
 const pushNudge=()=>{let dismissed=false;try{dismissed=localStorage.getItem('ja_push_nudge')==='1'}catch(e){}return !pushOn&&!dismissed?pushCard().replace('</button></div>',`</button> <button class="sec sm" data-push="later">Not now</button></div>`):''};
 // ---------- show / hide password ----------
 const EYE='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
