@@ -1,0 +1,61 @@
+// Emails a Help & support message from the app to the support inbox via Resend.
+// Called by the database (trigger on public.support_requests) with the shared secret header.
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+
+const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  auth: { persistSession: false },
+});
+const json = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
+const esc = (s: unknown) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+
+Deno.serve(async (req) => {
+  try {
+    const { data: cfg } = await sb.rpc("push_config");
+    const settings = (cfg ?? {}) as Record<string, string>;
+    if (!settings.notify_secret || req.headers.get("x-notify-secret") !== settings.notify_secret) {
+      return json({ error: "unauthorised" }, 401);
+    }
+    const body = await req.json().catch(() => ({}));
+    const key = Deno.env.get("RESEND_API_KEY");
+    if (body.check) return json({ ok: true, resend_key: !!key, to: settings.support_email ?? null });
+    if (!body.support_id) return json({ error: "support_id required" }, 400);
+    if (!key) return json({ error: "RESEND_API_KEY not set" }, 500);
+
+    const { data: r, error } = await sb.from("support_requests").select("*").eq("id", body.support_id).single();
+    if (error || !r) return json({ error: "request not found" }, 404);
+    const to = settings.support_email || "info.ecsafrica@gmail.com";
+    const when = new Date(r.created_at).toLocaleString("en-ZA", { timeZone: "Africa/Johannesburg" });
+    const wa = r.phone ? `https://wa.me/${String(r.phone).replace(/\D/g, "").replace(/^0/, "27")}` : null;
+    const row = (k: string, v: unknown) => v ? `<tr><td style="padding:4px 12px 4px 0;color:#666">${k}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>` : "";
+    const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#12132a">
+      <h2 style="margin:0 0 4px;color:#d10a99">${esc(r.ref)} · ${esc(r.topic)}</h2>
+      <p style="margin:0 0 16px;color:#666">Sent from the Jump-Aholics app on ${esc(when)}</p>
+      <div style="white-space:pre-wrap;background:#f6f2f7;border-left:4px solid #f50ab4;padding:12px 16px;margin:0 0 16px">${esc(r.message)}</div>
+      <table style="border-collapse:collapse;font-size:14px">${row("Name", r.name)}${row("Role", r.role)}${row("Studio", r.studio)}${row("Email", r.email)}${row("Phone", r.phone)}${row("Device", r.device)}</table>
+      <p style="margin:16px 0 0;font-size:14px">${r.email ? "Reply to this email to answer them directly." : ""}${wa ? ` <a href="${wa}">WhatsApp ${esc(r.name)}</a>` : ""}</p></div>`;
+
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: "Jump-Aholics app <onboarding@resend.dev>",
+        to: [to],
+        reply_to: r.email || undefined,
+        subject: `[${r.ref}] ${r.topic} · ${r.name}${r.studio ? " · " + r.studio : ""}`,
+        html,
+      }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      await sb.from("support_requests").update({ email_error: JSON.stringify(out).slice(0, 500) }).eq("id", r.id);
+      return json({ error: "send failed", detail: out }, 502);
+    }
+    await sb.from("support_requests").update({ emailed_at: new Date().toISOString(), email_error: null }).eq("id", r.id);
+    return json({ ok: true, id: (out as { id?: string }).id });
+  } catch (e) {
+    console.error(e);
+    return json({ error: String((e as Error).message ?? e) }, 500);
+  }
+});

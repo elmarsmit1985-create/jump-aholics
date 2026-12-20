@@ -56,6 +56,7 @@ details.ann{border-top:1px solid var(--line);padding:.5rem 0}details.ann summary
 .sbar{display:flex;gap:.5rem;align-items:center;margin:0 0 .8rem}.sbar select{flex:1;margin:0}.sbar button{margin:0;white-space:nowrap}
 #rf .bad{border-color:var(--err,#ff5c7a)!important;box-shadow:0 0 0 2px rgba(255,92,122,.25)}#rf label.chk.bad{border:1.5px solid #ff5c7a;border-radius:10px;padding:.3rem .4rem}
 .ferr{color:#ff7a8f;font-size:.85rem;margin:.3rem 0 .2rem}
+.hgrid{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin:.3rem 0 .6rem}.hgrid .role{padding:.55rem .7rem;text-align:left;margin:0;background:transparent;color:inherit;justify-content:center;min-height:2.6rem}.hgrid .role:last-child{grid-column:1/-1}.hgrid .role b{font-size:.88rem}
 .card.hol{border-color:var(--or);padding:.6rem .9rem;color:var(--ink)}.card.hol b{color:var(--or)}
 .slot{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.75rem .9rem}
 .slot .t{font-weight:700;color:var(--cy);min-width:6.5rem}
@@ -112,6 +113,7 @@ details.ann{border-top:1px solid var(--line);padding:.5rem 0}details.ann summary
 <header id="hdr" class="row" hidden>
   <img id="hlogo" alt="SA Jump-Aholics logo">
   <div class="sp"><b>Jump-Aholics</b><div class="mute" id="hsub"></div></div>
+  <button class="sec sm" id="helpBtn" style="margin-right:.4rem">? Help</button>
   <button class="sec sm" id="logoutBtn">Log out</button>
 </header>
 <main id="view"><div class="login"><p class="mute" style="text-align:center">Loading…</p></div></main>
@@ -420,7 +422,8 @@ function loginView(msg){
   <label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>
   <label class="chk remember"><input type="checkbox" id="lrem" ${remembered()?'checked':''}><span>Remember me on this device</span></label>
   <div class="err" id="lerr"></div><button id="lbtn" style="width:100%;margin-top:1rem">Sign in</button>
-  <p style="text-align:center;margin:.8rem 0 0"><a href="#" id="forgot" style="color:var(--cy)">Forgot password?</a></p></form>
+  <p style="text-align:center;margin:.8rem 0 0"><a href="#" id="forgot" style="color:var(--cy)">Forgot password?</a></p>
+  <p style="text-align:center;margin:.6rem 0 0"><a href="#" data-help style="color:var(--cy)">Need help? Contact support</a></p></form>
   <div class="card" style="text-align:center"><p class="mute" style="margin-top:0">New attendee, studio owner or coach?</p><button class="sec" id="toReg" style="width:100%">Create account</button>
   <button class="demo-btn" id="toDemo" style="width:100%;margin-top:.6rem">Demo class</button><p class="mute" style="margin:.45rem 0 0;font-size:.82rem">Try one class before you join. No membership needed.</p></div></div>`;
   $('#lf').onsubmit=async e=>{e.preventDefault();const b=$('#lbtn');b.disabled=true;b.textContent='Signing in…';
@@ -588,6 +591,35 @@ function pendingView(st){$('#tabs').hidden=true;
 function waitView(){$('#tabs').hidden=true;$('#view').innerHTML=`<h2>Account waiting for activation</h2><div class="card"><p>Your account has been created. The app administrator still needs to activate it.</p><button class="sec" id="chk">Check again</button></div>`;$('#chk').onclick=()=>refresh(true)}
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;openMember=null;render();scrollTo(0,0)}});
 $('#logoutBtn').onclick=async()=>{await sb.auth.signOut()};
+// ---- Help and support: the message is saved and emailed to the support inbox ----
+const HELP_TOPICS=['Can\u2019t log in','Booking','Payments','Notifications','Something else'];
+function deviceInfo(){const u=navigator.userAgent;const os=/iphone|ipad/i.test(u)?'iPhone':/android/i.test(u)?'Android phone':/windows/i.test(u)?'Windows computer':/mac os/i.test(u)?'Mac':'Other device';
+  const br=/samsungbrowser/i.test(u)?'Samsung Internet':/edg\//i.test(u)?'Edge':/crios|chrome/i.test(u)?'Chrome':/safari/i.test(u)?'Safari':/firefox/i.test(u)?'Firefox':'browser';
+  return `${os} · ${br}${standalone()?' · installed app':''}`}
+function helpModal(){let topic=me?'Booking':'Can\u2019t log in';const st=me&&studio(me.studioId);
+  const who=me?`${esc(fullName(me))} · ${esc(({attendee:'Member',owner:'Studio owner',franchise:'Franchise owner',coach:'Coach',demo:'Demo visitor',pending_owner:'Co-owner (pending)',pending_coach:'Coach (pending)'})[me.role]||me.role)}${st?' · '+esc(st.name):''} · ${esc(deviceInfo())}`:'';
+  modal(`<h3 style="margin-top:0">Help and support</h3>
+  <p class="mute" style="margin:0 0 .8rem">Tell us what went wrong or what you need. We'll get back to you by email or WhatsApp.</p>
+  ${me?'':`<div class="row"><div class="sp"><label for="hpN">Your name</label><input id="hpN" autocomplete="name"></div><div class="sp"><label for="hpP">Cellphone</label><input id="hpP" type="tel" autocomplete="tel"></div></div><label for="hpE">Email</label><input id="hpE" type="email" autocomplete="email">`}
+  <label>What is it about?</label><div class="hgrid">${HELP_TOPICS.map(t=>`<button type="button" class="role ${t===topic?'on':''}" data-htopic="${esc(t)}"><b>${esc(t)}</b></button>`).join('')}</div>
+  <label for="hpM">Your message</label><textarea id="hpM" rows="5" maxlength="3000" placeholder="What happened, and what were you trying to do?"></textarea>
+  ${me?`<div class="mute" style="font-size:.8rem;margin:.5rem 0 0;line-height:1.45">Sent with your details so we can help faster: <b style="color:var(--ink)">${who}</b></div>`:''}
+  <div class="err" id="hpErr"></div>
+  <button id="hpSend" style="width:100%;margin-top:.6rem">Send</button><button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Cancel</button>`);
+  $$('[data-htopic]').forEach(b=>b.onclick=()=>{topic=b.dataset.htopic;$$('[data-htopic]').forEach(x=>x.classList.toggle('on',x===b))});
+  $('#hpSend').onclick=async()=>{const v=id=>{const e=$(id);return e?e.value.trim():''};const er=t=>{$('#hpErr').textContent=t};
+    if(!v('#hpM'))return er('Please type your message.');
+    if(!me){if(!v('#hpN'))return er('Please give your name.');if(!v('#hpE')&&!v('#hpP'))return er('Please give an email address or cellphone number so we can reply.');
+      if(v('#hpE')&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('#hpE')))return er('That email address doesn\u2019t look right.')}
+    const b=$('#hpSend');b.disabled=true;b.textContent='Sending…';
+    try{const ref=await q(sb.rpc('submit_support',{p_topic:topic.replace('\u2019',"'"),p_message:v('#hpM'),p_device:deviceInfo(),p_name:me?null:v('#hpN'),p_email:me?null:v('#hpE')||null,p_phone:me?null:v('#hpP')||null}));
+      modal(`<h3 style="margin-top:0">Message sent</h3><div style="text-align:center;padding:.6rem 0 .2rem"><div style="font-size:2.6rem;line-height:1">✅</div>
+      <p style="margin:.6rem 0 .3rem;font-weight:600">Thanks${me?', '+esc(me.name):''}. We've got your message.</p>
+      <p class="mute" style="margin:0 0 1rem">We'll reply by email or WhatsApp, usually within one working day. Reference: <b style="color:var(--ink)">${esc(ref)}</b></p></div>
+      <button style="width:100%" data-a="close">Done</button>`)}
+    catch(e){b.disabled=false;b.textContent='Send';er(friendly(e.message||String(e)))}}}
+$('#helpBtn').onclick=helpModal;
+document.addEventListener('click',e=>{const h=e.target.closest('[data-help]');if(h){e.preventDefault();helpModal()}});
 
 // ---- South African public holidays (Public Holidays Act 36 of 1994): fixed days, Easter-based days,
 // and a holiday on a Sunday moves to the Monday. Add once-off declared days (e.g. election days) to SA_EXTRA as 'YYYY-MM-DD':'Name'.
