@@ -233,6 +233,7 @@ async function loadFull(){
   DB.users=pr.map(p=>mapUser(p,hu.filter(h=>keep.has(h.user_id))));
   DB.links=ln;
   DB.waivers=o&&(o.role==='franchise'||ownerHere)?await q(o.role==='franchise'?sb.from('waiver_records').select('*').order('created_at',{ascending:false}):sb.from('waiver_records').select('*').eq('studio_id',sid).order('created_at',{ascending:false})).catch(()=>[]):[];
+  DB.payArchive=o&&(o.role==='franchise'||ownerHere)?await q(o.role==='franchise'?sb.from('payment_archive').select('*').order('paid_at',{ascending:false}):sb.from('payment_archive').select('*').eq('studio_id',sid).order('paid_at',{ascending:false})).catch(()=>[]):[];
   me=session?user(session.user.id)||null:null;lastFull=Date.now();
   // a person can own one studio and coach at another: what they can do follows the studio they have selected
   if(me&&me.role!=='attendee'){const row=myStaff().find(r=>r.studio_id===me.studioId&&r.status==='active');me.dbRole=me.role;
@@ -945,7 +946,7 @@ const MHIST={};
 document.addEventListener('click',e=>{if(!me||!runsStudio(me))return;
   const rm=e.target.closest('[data-mremove]');if(rm){const u=user(rm.dataset.mremove);if(!u)return;
     modal(`<h3 style="margin-top:0">Remove ${esc(fullName(u))}?</h3>
-    <p class="mute" style="margin-top:0">Their login, bookings and payment history are deleted and they can no longer book. Their signed waiver and health declaration are kept under Studio settings → Waivers kept.</p>
+    <p class="mute" style="margin-top:0">Their login and bookings are deleted and they can no longer book. Their payment records, signed waiver and health declaration are kept under Studio settings.</p>
     <p class="mute">If they register again with the same ID number, you'll get a notification to approve or decline them.</p>
     <label for="rmWhy">Reason (only owners see this)</label><textarea id="rmWhy" rows="2" maxlength="300" placeholder="e.g. Membership not paid"></textarea><div class="err" id="rmErr"></div>
     <button id="rmGo" style="width:100%;margin-top:.8rem;background:var(--bad)">Remove member</button><button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Cancel</button>`);
@@ -1034,6 +1035,17 @@ const OUT={demo:'Trying',became_member:'Joined',expired:'Demo ended',removed:'Me
 function waiverCsv(list){const rows=[['Studio','Name','Surname','ID number','Phone','Email','Health declaration','Waiver version','Waiver signed','POPIA consent','Demo class date','Time','Attended','Outcome','Closed']];
   list.forEach(w=>rows.push([(studio(w.studio_id)||{}).name||'',w.name,w.surname,w.id_number||'',w.phone||'',w.email||'',w.health||'',w.waiver_version||'',fmtDT(w.waiver_at),fmtDT(w.popia_at),w.class_date||'',w.class_time||'',w.attended===true?'Yes':w.attended===false?'No':'',OUT[w.outcome]||w.outcome,w.closed_at?fmtDT(w.closed_at):'']));
   return rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n')}
+// payments of members who were removed: kept for the studio's records
+function payArchiveCard(list,title){const by={};list.forEach(x=>{const k=(x.id_number||'')+'|'+x.name+' '+x.surname;(by[k]=by[k]||[]).push(x)});const ks=Object.keys(by);
+  return `<div class="card"><h3>${title} (${ks.length})</h3><p class="mute" style="margin-top:0">Payments made by members who were removed. Kept for your records after their account is deleted.</p>
+  ${ks.slice(0,30).map(k=>{const ps=by[k],x=ps[0],tot=ps.reduce((a,b)=>a+ +b.amount,0);return `<details class="ann"><summary><b>${esc(x.name+' '+x.surname)}</b> <span class="mute">· ${ps.length} payment${ps.length>1?'s':''} · ${R(tot)}${x.id_number?' · ID '+esc(x.id_number):''}</span></summary>
+    <div class="mute" style="font-size:.88rem;line-height:1.6;margin:.3rem 0 0">${ps.map(p=>`${esc(p.period_key)} · ${R(+p.amount)} · ${esc(PM[p.method]||p.method)} · ${fmtDT(p.paid_at)}${p.recorded_by_name?' · by '+esc(p.recorded_by_name):''}`).join('<br>')}</div></details>`}).join('')||'<p class="mute">None yet.</p>'}
+  ${ks.length?`<button class="sec" data-paycsv style="width:100%;margin-top:.6rem">Copy all as CSV (for Excel)</button>`:''}</div>`}
+document.addEventListener('click',e=>{if(!e.target.closest('[data-paycsv]')||!me)return;
+  const list=me.role==='franchise'&&tab==='studios'?(DB.payArchive||[]):(DB.payArchive||[]).filter(x=>x.studio_id===me.studioId);
+  const rows=[['Studio','Name','Surname','ID number','Phone','Email','Period','Amount','Method','Paid','Recorded by','Outcome']];
+  list.forEach(x=>rows.push([(studio(x.studio_id)||{}).name||'',x.name,x.surname,x.id_number||'',x.phone||'',x.email||'',x.period_key,x.amount,PM[x.method]||x.method,fmtDT(x.paid_at),x.recorded_by_name||'',OUT[x.outcome]||x.outcome]));
+  copyCsv(rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n'),'Payment records')});
 function copyCsv(csv,label){navigator.clipboard.writeText(csv).then(()=>toast(label+' copied — paste into Excel'),()=>modal(`<h3>${esc(label)}</h3><textarea rows="8">${esc(csv)}</textarea><button style="width:100%;margin-top:1rem" data-a="close">Close</button>`))}
 function waiversCard(list,title){return `<div class="card"><h3>${title} (${list.length})</h3><p class="mute" style="margin-top:0">Signed health declarations and liability waivers from demo-class visitors and removed members. Kept after their account is removed.</p>
   ${list.slice(0,30).map(w=>`<div class="att"><div class="sp"><b>${esc(w.name+' '+w.surname)}</b> <span class="tag">${OUT[w.outcome]||w.outcome}</span><div class="mute">${esc(w.phone||'')} · waiver ${fmtDT(w.waiver_at)}${w.class_date?' · class '+esc(w.class_date+' '+(w.class_time||'')):''}${w.attended===true?' · attended':''}<br>Health: ${esc(w.health||'—')}</div></div></div>`).join('')||'<p class="mute">None yet.</p>'}
@@ -1047,7 +1059,7 @@ function settingsView(){
   <div class="card"><h3>Studio details</h3><label for="sdn">Studio name</label><input id="sdn" value="${esc(st.name)}"><label for="sdt">Town or suburb</label><input id="sdt" value="${esc(st.town)}">
   <label for="sda">Physical address</label><textarea id="sda" rows="2">${esc(st.address)}</textarea><label for="sdp">Studio contact number</label><input id="sdp" type="tel" value="${esc(st.phone)}">
   <button id="saveDet" style="margin-top:.6rem">Save details</button></div>
-  ${ownersCard(st)}${coachesCard(st)}${waiversCard((DB.waivers||[]).filter(w=>w.studio_id===st.id),'Waivers kept')}
+  ${ownersCard(st)}${coachesCard(st)}${waiversCard((DB.waivers||[]).filter(w=>w.studio_id===st.id),'Waivers kept')}${payArchiveCard((DB.payArchive||[]).filter(x=>x.studio_id===st.id),'Payments of removed members')}
   <div class="card"><h3>Classes</h3><label for="sps">Spots per class</label><input id="sps" type="number" min="1" max="150" value="${st.spots}">
   <label>Class timetable</label><div id="ttEd">${ttEditor(st)}</div>
   <p class="mute" style="margin:.5rem 0 0">Removing a class time cancels members' future bookings in that class. They are notified, and you can WhatsApp them.</p>
@@ -1138,7 +1150,7 @@ function studiosView(){
   const list=activeStudios().slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
   $('#view').innerHTML=`<h2>Studios (${list.length})</h2><p class="mute" style="margin-top:0">Studio owners appear here automatically when they register, newest first.</p>
   ${list.map(studioCard).join('')||'<div class="card mute">No studios yet. Studio owners register from the app\'s sign-up page by choosing “Studio owner”.</div>'}
-  ${waiversCard(DB.waivers||[],'Waivers kept, all studios')}`;
+  ${waiversCard(DB.waivers||[],'Waivers kept, all studios')}${payArchiveCard(DB.payArchive||[],'Payments of removed members, all studios')}`;
 }
 
 // ---------- start ----------
