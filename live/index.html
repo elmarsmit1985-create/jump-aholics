@@ -94,6 +94,8 @@ details.ann{border-top:1px solid var(--line);padding:.5rem 0}details.ann summary
 .tkmsg{font-size:.88rem;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:pre-wrap}
 .tkbody{white-space:pre-wrap;background:rgba(245,10,180,.08);border-left:4px solid var(--or);padding:.7rem .9rem;border-radius:6px;margin-bottom:.6rem}
 .tkrep{white-space:pre-wrap;background:rgba(61,217,235,.1);border-left:4px solid var(--cy);padding:.6rem .9rem;border-radius:6px;margin-bottom:.6rem}
+.rep{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}.rep .role{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:.15rem;padding:.6rem .7rem}.rep .role small{color:var(--mute);font-size:.76rem;line-height:1.3}
+.replist{font-size:.92rem;line-height:1.7;max-height:40vh;overflow:auto}
 .pw .eye:hover,.pw .eye[aria-pressed="true"]{color:var(--ink)}
 .tickgrid{display:grid;gap:.15rem .5rem;margin:.2rem 0}
 .tickgrid.days{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -274,7 +276,7 @@ async function loadLight(){
   }
   const [bk,pay,al]=await Promise.all([q(bq),q(pq),
     q(sb.from('notifications').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(20))]);
-  DB.bookings=bk.map(b=>({id:b.id,userId:b.user_id,studioId:b.studio_id,date:b.class_date,hour:b.start_min,status:b.status,attended:b.attended,at:b.created_at}));
+  DB.bookings=bk.map(b=>({id:b.id,userId:b.user_id,studioId:b.studio_id,date:b.class_date,hour:b.start_min,status:b.status,attended:b.attended,at:b.created_at,series:b.series_id||null,moved:!!b.rescheduled_from}));
   if(me.role==='owner'){const miss=[...new Set(DB.bookings.map(b=>b.userId).filter(id=>!user(id)))];
     if(miss.length){try{const [vp,vh]=await Promise.all([q(sb.from('profiles').select('*').in('id',miss)),q(sb.from('health_updates').select('*').in('user_id',miss).order('created_at'))]);
       vp.forEach(p=>DB.users.push(mapUser(p,vh)))}catch(e){console.warn(e)}}}
@@ -765,19 +767,21 @@ function bookView(){
   else html+=timesFor(st,d).map(h=>{
     const n=slotCount(st.id,selDay,h),mine=slotBk(st.id,selDay,h).find(b=>b.userId===me.id),left=Math.max(0,st.spots-n),start=startOf(selDay,h);
     let btn;
-    if(mine){const late=start-new Date()<2*3600e3;btn=start<=new Date()?`<button class="sm" disabled>Done</button>`:late?`<button class="sm" disabled title="Less than 2 hours to class">Booked · locked</button>`:`<button class="sm sec" data-cancel="${mine.id}">Cancel booking</button>`}
+    if(mine){const late=start-new Date()<2*3600e3;btn=start<=new Date()?`<button class="sm" disabled>Done</button>`:late?`<button class="sm" disabled title="Less than 2 hours to class">Booked · locked</button>`:mine.series?`<button class="sm sec" data-resched="${mine.id}">Reschedule</button>`:`<button class="sm sec" data-cancel="${mine.id}">Cancel booking</button>`}
     else{const c=bookingCheck(me,st,selDay,h);btn={ok:`<button class="sm" data-book="${h}">Book</button>`,past:`<button class="sm" disabled>Past</button>`,full:`<button class="sm" disabled>Full</button>`,pack:`<button class="sm" disabled>Pack used up</button>`,nopack:`<button class="sm" disabled>No pack</button>`,demoused:`<button class="sm" disabled>Demo booked</button>`,far:`<button class="sm" disabled>Too far ahead</button>`,ended:`<button class="sm" disabled>Membership ended</button>`,closed:''}[c]}
-    return `<div class="card slot"><span class="t">${slotLbl(h)}</span><div class="sp"><span class="mute">${mine?'<b style="color:var(--ok)">You\'re booked</b> · ':''}${left} of ${st.spots} spots open</span><div class="bar"><i style="width:${Math.min(100,n/st.spots*100)}%"></i></div></div>${btn}</div>`}).join('');
+    return `<div class="card slot"><span class="t">${slotLbl(h)}</span><div class="sp"><span class="mute">${mine?`<b style="color:var(--ok)">You're booked${mine.series?' ↻':''}</b> · `:''}${left} of ${st.spots} spots open</span><div class="bar"><i style="width:${Math.min(100,n/st.spots*100)}%"></i></div></div>${btn}</div>`}).join('');
   $('#view').innerHTML=html;
   const bs=$('#bs');if(bs)bs.onchange=()=>{bookStudio=bs.value;render()};
 }
 document.addEventListener('click',e=>{if(!me)return;
   const b=e.target.closest('[data-book]');if(b){const h=+b.dataset.book,st=studio(bookStudio),day=selDay;if(bookingCheck(me,st,day,h)!=='ok')return render();
+    if(me.role==='attendee'&&!b.dataset.once)return repeatPicker(st,day,h);
     b.disabled=true;b.textContent='Booking…';
     act(async()=>{await q(sb.rpc('book_class',{p_studio:st.id,p_date:day,p_min:h}));
       await alertOwner(st.id,`Booked: ${fullName(me)} · ${fmtD(parseDk(day))} ${slotLbl(h)}${st.id!==me.studioId?' (visitor from '+studio(me.studioId).name+')':''}`)}).then(ok=>{if(!ok)return;
       const wa=waBtn(st.phone,`Hi, this is ${fullName(me)}. I've booked the ${classTxt(day,h)} at ${st.name}. See you there!`,'Let the studio know on WhatsApp');
       modal(`<h3>Class booked</h3><p>${esc(slotLbl(h))} · ${esc(fmtD(parseDk(day)))} · ${esc(st.name)}</p><p class="mute">Your studio owner has been notified in the app.${wa?' You can also send them a WhatsApp:':''}</p>${wa}<button class="sec" style="width:100%;margin-top:.8rem" data-a="close">Done</button>`)});return}
+  const rs=e.target.closest('[data-resched]');if(rs)return rescheduleModal(rs.dataset.resched);
   const c=e.target.closest('[data-cancel]');if(c){const bk=DB.bookings.find(x=>x.id===c.dataset.cancel);if(!bk)return;const byOwner=me.role!=='attendee';
     if(!byOwner&&startOf(bk.date,bk.hour)-new Date()<2*3600e3){toast('Bookings can only be cancelled up to 2 hours before class.');return}
     ask(byOwner?`Cancel ${fullName(user(bk.userId))}'s booking for ${fmtD(parseDk(bk.date))} ${slotLbl(bk.hour)}?`:`Cancel your booking for ${fmtD(parseDk(bk.date))} ${slotLbl(bk.hour)}?`,()=>
@@ -787,11 +791,63 @@ document.addEventListener('click',e=>{if(!me)return;
                         :waBtn(st&&st.phone,`Hi, this is ${fullName(me)}. I've cancelled my ${classTxt(bk.date,bk.hour)} at ${st?st.name:''}.`,'Let the studio know on WhatsApp');
         modal(`<h3>Booking cancelled</h3><p class="mute">${byOwner?`${esc(fullName(u))} gets a notification on their phone if they turned notifications on.${wa?' You can also send them a WhatsApp:':''}`:`Your studio owner has been notified in the app.${wa?' You can also send them a WhatsApp:':''}`}</p>${wa}<button class="sec" style="width:100%;margin-top:.8rem" data-a="close">Done</button>`)}))}
 });
+// ---- repeat bookings: once-off, weekly (2 classes), monthly (4 weeks) or quarterly (13 weeks) of the same class ----
+const REPEATS=[['once','Once-off','This class only',1],['weekly','Weekly','This class and the same time next week · 2 classes',2],['monthly','Monthly','Same day and time for 4 weeks · 4 classes',4],['quarterly','Quarterly','Same day and time for 13 weeks · 13 classes',13]];
+function repeatPicker(st,day,h){let pick='once';const d=parseDk(day);
+  const draw=()=>{modal(`<h3 style="margin-top:0">Book ${esc(slotLbl(h))} · ${esc(fmtD(d))}</h3>
+  <p class="mute" style="margin:0 0 .7rem">${esc(st.name)}. How long do you want this class booked for?</p>
+  <div class="rep">${REPEATS.map(([k,l,t])=>`<button type="button" class="role ${k===pick?'on':''}" data-rep="${k}"><b>${l}</b><small>${t.replace('Same day',`Every ${DAYN[d.getDay()]}`)}</small></button>`).join('')}</div>
+  <p class="mute" style="font-size:.82rem;margin:.6rem 0 0">Can't make one of the classes? Reschedule it to another class in the same month from My bookings.</p>
+  <button id="repGo" style="width:100%;margin-top:.8rem">Book</button><button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Cancel</button>`);
+    $$('[data-rep]').forEach(x=>x.onclick=()=>{pick=x.dataset.rep;draw()});
+    $('#repGo').onclick=()=>pick==='once'?(closeModal(),onceBook(st,day,h)):seriesBook(st,day,h,REPEATS.find(r=>r[0]===pick))};draw()}
+function onceBook(st,day,h){const b=document.createElement('button');b.dataset.book=h;b.dataset.once='1';document.body.appendChild(b);b.click();b.remove()}
+async function seriesBook(st,day,h,rep){const n=rep[3],d0=parseDk(day);
+  const dates=[],hol=[];for(let i=0;i<n;i++){const d=addDays(d0,7*i);(i>0&&holidayOf(d)?hol:dates).push(d)}
+  const g=$('#repGo');g.disabled=true;g.textContent='Booking…';let res;
+  const ok=await act(async()=>{res=await q(sb.rpc('book_series',{p_studio:st.id,p_min:h,p_dates:dates.map(dk)}));
+    if(res.booked.length)await alertOwner(st.id,`Booked ${rep[1].toLowerCase()} (${res.booked.length} classes): ${fullName(me)} · ${DAYN[d0.getDay()]}s ${slotLbl(h)} from ${fmtD(parseDk(res.booked[0]))}${st.id!==me.studioId?' (visitor from '+studio(me.studioId).name+')':''}`)});
+  if(!ok)return;
+  const skipped=[...hol.map(d=>({date:dk(d),reason:'Public holiday · '+holidayOf(d)})),...res.skipped].sort((a,b)=>a.date<b.date?-1:1);
+  modal(`<h3 style="margin-top:0">${res.booked.length?`${res.booked.length} class${res.booked.length>1?'es':''} booked`:'Nothing booked'}</h3>
+  <p class="mute" style="margin:0 0 .6rem">${esc(rep[1])} · ${esc(slotLbl(h))} · ${esc(st.name)}</p>
+  ${res.booked.length?`<div class="replist">${res.booked.map(x=>`<div><span style="color:var(--ok)">✓</span> ${esc(fmtD(parseDk(x)))}</div>`).join('')}</div>`:''}
+  ${skipped.length?`<p style="margin:.8rem 0 .3rem"><b class="warn">Not booked</b></p><div class="replist">${skipped.map(x=>`<div>✕ ${esc(fmtD(parseDk(x.date)))} <span class="mute">· ${esc(x.reason)}</span></div>`).join('')}</div>`:''}
+  <p class="mute" style="font-size:.85rem;margin:.8rem 0 0">${res.booked.length?'Your studio owner has been notified in the app. ':''}Can't make a class? Reschedule it under My bookings.</p>
+  <button class="sec" style="width:100%;margin-top:.8rem" data-a="close">Done</button>`)}
+async function rescheduleModal(id){const bk=DB.bookings.find(x=>x.id===id);if(!bk)return;const st=studio(bk.studioId);if(!st)return;
+  if(startOf(bk.date,bk.hour)-new Date()<2*3600e3)return toast('Classes can only be rescheduled up to 2 hours before they start.');
+  const od=parseDk(bk.date),mEnd=new Date(od.getFullYear(),od.getMonth()+1,0),today=new Date();today.setHours(0,0,0,0);
+  let from=new Date(od.getFullYear(),od.getMonth(),1);if(from<today)from=today;
+  const month=od.toLocaleDateString('en-ZA',{month:'long',year:'numeric'});
+  modal(`<h3 style="margin-top:0">Reschedule</h3><p class="mute">Loading open classes in ${esc(month)}…</p>`);
+  let counts={};try{(await q(sb.rpc('slot_counts',{p_studio:st.id,p_from:dk(from),p_to:dk(mEnd)}))).forEach(r=>counts[r.class_date+'|'+r.start_min]=r.booked)}catch(e){closeModal();return showErr(e)}
+  const pk=packOf(me),opts=[];
+  for(let d=new Date(from);d<=mEnd;d=addDays(d,1)){const k=dk(d);timesFor(st,d).forEach(h=>{
+    if(startOf(k,h)<=new Date()||(k===bk.date&&h===bk.hour))return;
+    if(DB.bookings.some(b=>b.userId===me.id&&b.status==='booked'&&b.studioId===st.id&&b.date===k&&b.hour===h))return;
+    const left=st.spots-(counts[k+'|'+h]||0);if(left<=0)return;
+    if(pk&&pk.classes<99&&DB.bookings.filter(b=>b.userId===me.id&&b.status==='booked'&&b.id!==bk.id&&periodKey(pk,parseDk(b.date))===periodKey(pk,d)).length>=pk.classes)return;
+    opts.push({k,h,left,hol:holidayOf(d)})})}
+  const byDay={};opts.forEach(o=>(byDay[o.k]=byDay[o.k]||[]).push(o));
+  modal(`<h3 style="margin-top:0">Reschedule your class</h3>
+  <p class="mute" style="margin:0 0 .7rem">Moving <b style="color:var(--ink)">${esc(slotLbl(bk.hour))} · ${esc(fmtD(od))}</b>. Choose another class in ${esc(month)}.</p>
+  ${opts.length?`<label for="rsD">Day</label><select id="rsD">${Object.keys(byDay).map(k=>`<option value="${k}">${esc(fmtD(parseDk(k)))}${byDay[k][0].hol?' · '+esc(byDay[k][0].hol):''}</option>`).join('')}</select>
+  <label for="rsT">Time</label><select id="rsT"></select><div class="err" id="rsErr"></div>
+  <button id="rsGo" style="width:100%;margin-top:.8rem">Move my booking</button>`
+  :`<div class="card" style="margin:0">There are no open classes left in ${esc(month)}. Please speak to your studio.</div>`}
+  <button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Back</button>`);
+  if(!opts.length)return;
+  const fill=()=>{$('#rsT').innerHTML=byDay[$('#rsD').value].map(o=>`<option value="${o.h}">${esc(slotLbl(o.h))} · ${o.left} spot${o.left>1?'s':''} open</option>`).join('')};fill();$('#rsD').onchange=fill;
+  $('#rsGo').onclick=async()=>{const k=$('#rsD').value,h=+$('#rsT').value;$('#rsGo').disabled=true;$('#rsGo').textContent='Moving…';
+    try{await q(sb.rpc('reschedule_booking',{p_id:bk.id,p_date:k,p_min:h}))}catch(e){$('#rsGo').disabled=false;$('#rsGo').textContent='Move my booking';return $('#rsErr').textContent=friendly(e.message||String(e))}
+    await alertOwner(st.id,`Rescheduled: ${fullName(me)} · ${fmtD(od)} ${slotLbl(bk.hour)} → ${fmtD(parseDk(k))} ${slotLbl(h)}`);
+    closeModal();await act(async()=>{},`Moved to ${fmtD(parseDk(k))} ${slotLbl(h)}`)}}
 function mineView(){
   const now=new Date();const list=DB.bookings.filter(b=>b.userId===me.id&&b.status==='booked').sort((a,b)=>startOf(a.date,a.hour)-startOf(b.date,b.hour));
   const up=list.filter(b=>startOf(b.date,b.hour)>now),past=list.filter(b=>startOf(b.date,b.hour)<=now).reverse();
   const row=b=>{const s=startOf(b.date,b.hour),late=s-now<2*3600e3,fut=s>now;const st=studio(b.studioId);
-    return `<div class="card slot"><span class="t">${slotLbl(b.hour)}</span><div class="sp">${fmtD(parseDk(b.date))}<div class="mute">${esc(st?st.name:'')}${!fut?(b.attended===true?' · attended':b.attended===false?' · missed':''):''}</div></div>${fut?(late?'<button class="sm" disabled>Locked</button>':`<button class="sm sec" data-cancel="${b.id}">Cancel</button>`):''}</div>`};
+    return `<div class="card slot"><span class="t">${slotLbl(b.hour)}</span><div class="sp">${fmtD(parseDk(b.date))}<div class="mute">${b.series?'↻ Repeat · ':''}${b.moved?'Rescheduled · ':''}${esc(st?st.name:'')}${!fut?(b.attended===true?' · attended':b.attended===false?' · missed':''):''}</div></div>${fut?(late?'<button class="sm" disabled>Locked</button>':b.series?`<button class="sm sec" data-resched="${b.id}">Reschedule</button>`:`<span style="display:flex;flex-direction:column;gap:.35rem;flex:none"><button class="sm sec" data-resched="${b.id}">Reschedule</button><button class="sm sec" data-cancel="${b.id}">Cancel</button></span>`):''}</div>`};
   $('#view').innerHTML=`<h2>My bookings</h2><h3>Upcoming</h3>${up.map(row).join('')||'<div class="card mute">No upcoming classes. Book one from the Book tab.</div>'}<h3 style="margin-top:1.2rem">History</h3>${past.slice(0,20).map(row).join('')||'<div class="card mute">No past classes yet.</div>'}`;
 }
 // ---------- payments ----------

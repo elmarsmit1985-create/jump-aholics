@@ -1,0 +1,3 @@
+-- Repeat bookings (once-off / weekly 2 / monthly 4 / quarterly 13 of the same class) and reschedule within the same month.
+-- Applied to Supabase as migration "repeat_bookings_and_reschedule". See that migration for the full SQL:
+-- bookings.series_id, bookings.rescheduled_from, private.pack_used(), public.book_series(), public.reschedule_booking().
