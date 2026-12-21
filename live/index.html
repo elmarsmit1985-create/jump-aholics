@@ -658,10 +658,51 @@ const HELP_TOPICS=['Can\u2019t log in','Booking','Payments','Notifications','Som
 function deviceInfo(){const u=navigator.userAgent;const os=/iphone|ipad/i.test(u)?'iPhone':/android/i.test(u)?'Android phone':/windows/i.test(u)?'Windows computer':/mac os/i.test(u)?'Mac':'Other device';
   const br=/samsungbrowser/i.test(u)?'Samsung Internet':/edg\//i.test(u)?'Edge':/crios|chrome/i.test(u)?'Chrome':/safari/i.test(u)?'Safari':/firefox/i.test(u)?'Firefox':'browser';
   return `${os} · ${br}${standalone()?' · installed app':''}`}
-function helpModal(){let topic=me?'Booking':'Can\u2019t log in';const st=me&&studio(me.studioId);
+// ? Help: signed-in people get "New ticket" and "My tickets" (their own conversation with support + feedback)
+let MYT=null;
+async function loadMyTickets(){const [t,r]=await Promise.all([q(sb.from('support_requests').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(50)),q(sb.from('support_replies').select('*').order('created_at'))]);MYT={t,r};return MYT}
+const TSTAT={open:['Open','#ffc04d'],answered:['Answered','var(--cy)'],closed:['Closed','var(--mute)']};
+function helpTabs(on){const n=MYT?MYT.t.length:0,act=MYT?MYT.t.filter(t=>t.status==='answered'||(t.status==='closed'&&t.solved==null)).length:0;
+  return `<div class="row" style="gap:.4rem;margin:0 0 .8rem"><button class="${on==='new'?'':'sec'} sm" data-htab="new">New ticket</button><button class="${on==='mine'?'':'sec'} sm" data-htab="mine">My tickets${n?` (${n})`:''}${act?` <span style="background:var(--or);color:#fff;border-radius:9px;padding:0 .4rem;font-size:.75rem">${act}</span>`:''}</button></div>`}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-htab]');if(!t)return;t.dataset.htab==='new'?newTicketModal():myTicketsModal()});
+async function helpModal(){if(!me)return newTicketModal();
+  modal(`<h3 style="margin-top:0">Help and support</h3><p class="mute">Loading…</p>`);
+  try{await loadMyTickets()}catch(e){MYT={t:[],r:[]}}
+  MYT.t.some(t=>t.status==='answered'||(t.status==='closed'&&t.solved==null))?myTicketsModal():newTicketModal()}
+function myTicketsModal(){const L=(MYT&&MYT.t)||[];
+  modal(`<h3 style="margin-top:0">Help and support</h3>${helpTabs('mine')}
+  ${L.length?L.map(t=>{const [lbl,col]=TSTAT[t.status]||['',''];const need=t.status==='answered'?'New reply':t.status==='closed'&&t.solved==null?'Please rate':'';
+    return `<button class="card tk" data-myt="${t.id}" style="margin:0 0 .5rem"><div class="row"><b class="sp">${esc(t.ref)} · ${esc(t.topic)}</b><span style="color:${col};font-size:.8rem;font-weight:700">${lbl}</span></div>
+    <div class="mute tkmsg">${esc(t.message)}</div><div style="font-size:.8rem;margin-top:.3rem">${need?`<b style="color:var(--or)">● ${need}</b> · `:''}<span class="mute">${fmtDT(t.updated_at||t.created_at)}</span>${t.solved===true?' · 👍 Solved':t.solved===false?' · 👎 Not solved':''}</div></button>`}).join('')
+  :'<p class="mute">You haven\u2019t sent any tickets yet.</p>'}
+  <button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Close</button>`);
+  $$('[data-myt]').forEach(b=>b.onclick=()=>myTicketModal(b.dataset.myt))}
+function threadHtml(t,reps,mine){return `<div class="tkbody"><span class="mute" style="font-size:.78rem">${mine?'You':esc(t.name||'?')} · ${fmtDT(t.created_at)}</span><div>${esc(t.message)}</div></div>
+  ${reps.map(r=>r.from_user?`<div class="tkbody"><span class="mute" style="font-size:.78rem">${mine?'You':esc(t.name||'?')} · ${fmtDT(r.created_at)}</span><div>${esc(r.body)}</div></div>`
+    :`<div class="tkrep"><span class="mute" style="font-size:.78rem">${mine?'Jump-Aholics support':'Your reply'} · ${fmtDT(r.created_at)}</span><div>${esc(r.body)}</div></div>`).join('')}`}
+function myTicketModal(id){const t=MYT.t.find(x=>x.id===id);if(!t)return;const reps=MYT.r.filter(r=>r.request_id===id);const [lbl,col]=TSTAT[t.status];
+  const rate=t.status==='closed'&&t.solved==null;
+  modal(`<h3 style="margin-top:0">${esc(t.ref)} · ${esc(t.topic)} <span style="color:${col};font-size:.8rem">${lbl}</span></h3>
+  ${threadHtml(t,reps,true)}
+  ${rate?`<div class="card" style="border-color:var(--or);margin:.6rem 0"><b>Was your problem solved?</b>
+     <div class="row" style="gap:.5rem;margin:.6rem 0"><button class="sec" data-solved="1" style="flex:1">👍 Yes</button><button class="sec" data-solved="0" style="flex:1">👎 No</button></div>
+     <textarea id="rtC" rows="2" maxlength="500" placeholder="Anything to add? (optional)"></textarea><button id="rtGo" style="width:100%;margin-top:.5rem" disabled>Send feedback</button></div>`
+   :t.solved!=null?`<div class="card" style="margin:.6rem 0"><b>${t.solved?'👍 You said it was solved':'👎 You said it was not solved'}</b>${t.rating_comment?`<div class="mute">"${esc(t.rating_comment)}"</div>`:''}</div>`:''}
+  ${rate?'':`<label for="myR">${t.status==='closed'?'Still need help? Reply to reopen':'Reply'}</label><textarea id="myR" rows="3" maxlength="3000" placeholder="Type your message to support"></textarea>
+   <button id="mySend" style="width:100%;margin-top:.5rem">Send reply</button>`}
+  <div class="err" id="myErr"></div>
+  <button class="sec" style="width:100%;margin-top:.5rem" id="myBack">Back to my tickets</button>`);
+  $('#myBack').onclick=myTicketsModal;
+  const done=async msg=>{await loadMyTickets();toast(msg);myTicketModal(id)};
+  if($('#mySend'))$('#mySend').onclick=async()=>{const body=$('#myR').value.trim();if(!body)return $('#myErr').textContent='Type a message first.';
+    $('#mySend').disabled=true;try{await q(sb.rpc('user_reply_support',{p_request:id,p_body:body}));done('Reply sent to support')}catch(e){$('#mySend').disabled=false;$('#myErr').textContent=friendly(e.message||String(e))}};
+  let solved=null;$$('[data-solved]').forEach(b=>b.onclick=()=>{solved=b.dataset.solved==='1';$$('[data-solved]').forEach(x=>x.classList.toggle('sec',x!==b));$('#rtGo').disabled=false});
+  if($('#rtGo'))$('#rtGo').onclick=async()=>{$('#rtGo').disabled=true;try{await q(sb.rpc('rate_support',{p_request:id,p_solved:solved,p_comment:$('#rtC').value.trim()||null}));
+    done(solved?'Thanks for the feedback!':'Sorry it isn\u2019t solved. The ticket is open again.')}catch(e){$('#rtGo').disabled=false;$('#myErr').textContent=friendly(e.message||String(e))}}}
+function newTicketModal(){let topic=me?'Booking':'Can\u2019t log in';const st=me&&studio(me.studioId);
   const who=me?`${esc(fullName(me))} · ${esc(({attendee:'Member',owner:'Studio owner',franchise:'Franchise owner',coach:'Coach',demo:'Demo visitor',pending_owner:'Co-owner (pending)',pending_coach:'Coach (pending)',pending_member:'Member (awaiting approval)'})[me.role]||me.role)}${st?' · '+esc(st.name):''} · ${esc(deviceInfo())}`:'';
-  modal(`<h3 style="margin-top:0">Help and support</h3>
-  <p class="mute" style="margin:0 0 .8rem">Tell us what went wrong or what you need. ${me?'Our reply will appear in your notifications in the app.':'We\u2019ll reply by email.'}</p>
+  modal(`<h3 style="margin-top:0">Help and support</h3>${me?helpTabs('new'):''}
+  <p class="mute" style="margin:0 0 .8rem">Tell us what went wrong or what you need. ${me?'Our reply appears in your notifications and under My tickets, where you can answer it.':'We\u2019ll reply by email.'}</p>
   ${me?'':`<label for="hpN">Your name</label><input id="hpN" autocomplete="name"><label for="hpE">Email</label><input id="hpE" type="email" autocomplete="email">`}
   <label>What is it about?</label><div class="hgrid">${HELP_TOPICS.map(t=>`<button type="button" class="role ${t===topic?'on':''}" data-htopic="${esc(t)}"><b>${esc(t)}</b></button>`).join('')}</div>
   <label for="hpM">Your message</label><textarea id="hpM" rows="5" maxlength="3000" placeholder="What happened, and what were you trying to do?"></textarea>
@@ -678,7 +719,7 @@ function helpModal(){let topic=me?'Booking':'Can\u2019t log in';const st=me&&stu
       modal(`<h3 style="margin-top:0">Message sent</h3><div style="text-align:center;padding:.6rem 0 .2rem"><div style="font-size:2.6rem;line-height:1">✅</div>
       <p style="margin:.6rem 0 .3rem;font-weight:600">Thanks${me?', '+esc(me.name):''}. We've got your message.</p>
       <p class="mute" style="margin:0 0 1rem">${me?'Our reply will appear in your notifications':'We\u2019ll reply by email'}, usually within one working day. Reference: <b style="color:var(--ink)">${esc(ref)}</b></p></div>
-      <button style="width:100%" data-a="close">Done</button>`)}
+      <button style="width:100%" data-a="close">Done</button>`);MYT=null}
     catch(e){b.disabled=false;b.textContent='Send';er(friendly(e.message||String(e)))}}}
 $('#helpBtn').onclick=helpModal;
 
@@ -711,11 +752,12 @@ function ticketsView(){
   const all=DB.tickets||[],n=k=>all.filter(t=>t.status===k).length;
   const list=all.filter(t=>t.status===tkFilter);
   $('#view').innerHTML=`${supSwitch()}<h2>Support tickets</h2>${pushOn?`<p class="mute" style="margin:-.3rem 0 .7rem;font-size:.85rem">🔔 New-ticket alerts are on for this phone · <a href="#" data-push="off" style="color:var(--cy)">Turn off</a></p>`:pushCard()}
+  ${(()=>{const rt=all.filter(t=>t.solved!=null);return rt.length?`<p class="mute" style="margin:-.3rem 0 .7rem;font-size:.88rem">Feedback: <b style="color:var(--ink)">${rt.length} rated · ${Math.round(100*rt.filter(t=>t.solved).length/rt.length)}% solved</b></p>`:''})()}
   <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-bottom:.8rem">${['open','answered','closed'].map(k=>`<button class="${k===tkFilter?'':'sec'} sm" data-tkf="${k}">${TK_LBL[k]} (${n(k)})</button>`).join('')}</div>
   ${list.length?list.map(t=>{const rc=(DB.replies||[]).filter(r=>r.request_id===t.id).length;
     return `<button class="card tk" data-tk="${t.id}"><div class="row"><b class="sp">${esc(t.ref)} · ${esc(t.topic)}</b><span class="mute" style="font-size:.8rem">${fmtDT(t.created_at)}</span></div>
     <div style="margin:.2rem 0"><b>${esc(t.name||'?')}</b> <span class="mute">${esc([t.role,t.studio].filter(Boolean).join(' · '))}</span></div>
-    <div class="mute tkmsg">${esc(t.message)}</div>${rc?`<div class="mute" style="font-size:.8rem;margin-top:.3rem">${rc} repl${rc>1?'ies':'y'}</div>`:''}</button>`}).join('')
+    <div class="mute tkmsg">${esc(t.message)}</div>${t.solved===true?'<div style="font-size:.8rem;margin-top:.3rem;color:var(--ok)">👍 Solved</div>':t.solved===false?'<div style="font-size:.8rem;margin-top:.3rem;color:var(--bad)">👎 Not solved: reopened</div>':''}${rc?`<div class="mute" style="font-size:.8rem;margin-top:.3rem">${rc} repl${rc>1?'ies':'y'}</div>`:''}</button>`}).join('')
    :`<div class="card mute">No ${TK_LBL[tkFilter].toLowerCase()} tickets.</div>`}`;
   $$('[data-tkf]').forEach(b=>b.onclick=()=>{tkFilter=b.dataset.tkf;ticketsView()});
   $$('[data-tk]').forEach(b=>b.onclick=()=>ticketModal(b.dataset.tk));
@@ -726,7 +768,9 @@ function ticketModal(id){const t=(DB.tickets||[]).find(x=>x.id===id);if(!t)retur
   modal(`<h3 style="margin-top:0">${esc(t.ref)} · ${esc(t.topic)}</h3>
   <div style="font-size:.9rem;line-height:1.55;margin-bottom:.7rem"><div><b>${esc(t.name||'?')}</b></div>${row('Role',t.role)}${row('Studio',t.studio)}${row('Email',t.email)}${row('Phone',t.phone)}${row('Device',t.device)}${row('Sent',fmtDT(t.created_at))}</div>
   <div class="tkbody">${esc(t.message)}</div>
-  ${reps.map(r=>`<div class="tkrep"><span class="mute" style="font-size:.78rem">Your reply · ${fmtDT(r.created_at)}</span><div>${esc(r.body)}</div></div>`).join('')}
+  ${t.solved!=null?`<div class="card" style="margin:0 0 .6rem;border-color:${t.solved?'var(--ok)':'var(--bad)'}"><b>${t.solved?'👍 Rated as solved':'👎 Not solved'}</b> <span class="mute">${fmtDT(t.rated_at)}</span>${t.rating_comment?`<div>"${esc(t.rating_comment)}"</div>`:''}</div>`:''}
+  ${reps.map(r=>r.from_user?`<div class="tkbody"><span class="mute" style="font-size:.78rem">${esc(t.name||'They')} replied · ${fmtDT(r.created_at)}</span><div>${esc(r.body)}</div></div>`
+    :`<div class="tkrep"><span class="mute" style="font-size:.78rem">Your reply · ${fmtDT(r.created_at)}</span><div>${esc(r.body)}</div></div>`).join('')}
   ${inApp?`<label for="tkR">Reply</label><textarea id="tkR" rows="4" maxlength="3000" placeholder="Type your reply. It appears in ${esc((t.name||'their').split(' ')[0])}'s notifications."></textarea>
    <div class="err" id="tkErr"></div>
    <button id="tkSend" style="width:100%;margin-top:.6rem">Send reply</button>

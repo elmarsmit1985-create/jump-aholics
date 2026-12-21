@@ -35,6 +35,22 @@ Deno.serve(async (req) => {
       <table style="border-collapse:collapse;font-size:14px">${row("Name", r.name)}${row("Role", r.role)}${row("Studio", r.studio)}${row("Email", r.email)}${row("Phone", r.phone)}${row("Device", r.device)}</table>
       <p style="margin:16px 0 0;font-size:14px;color:#666">${r.user_id ? "Reply from the Support tab in the app: your reply appears in their notifications." : "Sent from the sign-in screen (not signed in)" + (r.email ? ": reply to this email to answer them." : ".")}</p></div>`;
 
+    // follow-ups on an existing ticket: the person replied in the app, or rated the help they got
+    const ev = body.event as string | undefined;
+    let subject = `[${r.ref}] ${r.topic} · ${r.name}${r.studio ? " · " + r.studio : ""}`;
+    let mailHtml = html;
+    if (ev === "reply" || ev === "rating") {
+      const solved = ev === "rating" ? body.solved === true : null;
+      const head = ev === "reply" ? `${esc(r.name)} replied` : solved ? `👍 Rated as solved by ${esc(r.name)}` : `👎 Not solved, says ${esc(r.name)}: ticket reopened`;
+      subject = ev === "reply" ? `[${r.ref}] Reply from ${r.name}` : `[${r.ref}] ${solved ? "Solved 👍" : "Not solved 👎 (reopened)"} · ${r.name}`;
+      mailHtml = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#12132a">
+      <h2 style="margin:0 0 4px;color:#d10a99">${esc(r.ref)} · ${head}</h2>
+      ${body.text ? `<div style="white-space:pre-wrap;background:#f6f2f7;border-left:4px solid #f50ab4;padding:12px 16px;margin:12px 0 16px">${esc(body.text)}</div>` : ""}
+      <p style="margin:0 0 6px;color:#666">Original message (${esc(r.topic)}):</p>
+      <div style="white-space:pre-wrap;color:#444;border-left:3px solid #ccc;padding:4px 12px">${esc(r.message)}</div>
+      <p style="margin:16px 0 0;font-size:14px;color:#666">Answer from the Support tickets screen in the app.</p></div>`;
+    }
+
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -42,16 +58,16 @@ Deno.serve(async (req) => {
         from: "Jump-Aholics app <onboarding@resend.dev>",
         to: [to],
         reply_to: r.email || undefined,
-        subject: `[${r.ref}] ${r.topic} · ${r.name}${r.studio ? " · " + r.studio : ""}`,
-        html,
+        subject,
+        html: mailHtml,
       }),
     });
     const out = await res.json().catch(() => ({}));
     if (!res.ok) {
-      await sb.from("support_requests").update({ email_error: JSON.stringify(out).slice(0, 500) }).eq("id", r.id);
+      if (!ev) await sb.from("support_requests").update({ email_error: JSON.stringify(out).slice(0, 500) }).eq("id", r.id);
       return json({ error: "send failed", detail: out }, 502);
     }
-    await sb.from("support_requests").update({ emailed_at: new Date().toISOString(), email_error: null }).eq("id", r.id);
+    if (!ev) await sb.from("support_requests").update({ emailed_at: new Date().toISOString(), email_error: null }).eq("id", r.id);
     return json({ ok: true, id: (out as { id?: string }).id });
   } catch (e) {
     console.error(e);
