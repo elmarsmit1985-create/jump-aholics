@@ -225,15 +225,16 @@ async function loadFull(){
   const o=own[0]||null,sid=o&&o.studio_id;
   const ownerHere=o&&sid&&sf.some(r=>r.user_id===uid&&r.studio_id===sid&&r.role==='owner'&&r.status==='active');
   let pr=own;
-  if(o&&o.role==='franchise')pr=await q(sb.from('profiles').select('*'));
+  const frv=o&&(o.role==='franchise'||(o.role==='support'&&supMode==='franchise'));
+  if(frv)pr=await q(sb.from('profiles').select('*'));
   else if(ownerHere){const ids=[...new Set([uid,...sf.filter(r=>r.studio_id===sid).map(r=>r.user_id)])];
     pr=await q(sb.from('profiles').select('*').or(`studio_id.eq.${sid},id.in.(${ids.join(',')})`))}
   const hu=pr.length>1?await q(sb.from('health_updates').select('*').order('created_at')):(o&&o.role==='attendee'?await q(sb.from('health_updates').select('*').eq('user_id',uid).order('created_at')):[]);
   const keep=new Set(pr.map(p=>p.id));
   DB.users=pr.map(p=>mapUser(p,hu.filter(h=>keep.has(h.user_id))));
   DB.links=ln;
-  DB.waivers=o&&(o.role==='franchise'||ownerHere)?await q(o.role==='franchise'?sb.from('waiver_records').select('*').order('created_at',{ascending:false}):sb.from('waiver_records').select('*').eq('studio_id',sid).order('created_at',{ascending:false})).catch(()=>[]):[];
-  DB.payArchive=o&&(o.role==='franchise'||ownerHere)?await q(o.role==='franchise'?sb.from('payment_archive').select('*').order('paid_at',{ascending:false}):sb.from('payment_archive').select('*').eq('studio_id',sid).order('paid_at',{ascending:false})).catch(()=>[]):[];
+  DB.waivers=o&&(frv||ownerHere)?await q(frv?sb.from('waiver_records').select('*').order('created_at',{ascending:false}):sb.from('waiver_records').select('*').eq('studio_id',sid).order('created_at',{ascending:false})).catch(()=>[]):[];
+  DB.payArchive=o&&(frv||ownerHere)?await q(frv?sb.from('payment_archive').select('*').order('paid_at',{ascending:false}):sb.from('payment_archive').select('*').eq('studio_id',sid).order('paid_at',{ascending:false})).catch(()=>[]):[];
   me=session?user(session.user.id)||null:null;lastFull=Date.now();
   // a person can own one studio and coach at another: what they can do follows the studio they have selected
   if(me&&me.role!=='attendee'){const row=myStaff().find(r=>r.studio_id===me.studioId&&r.status==='active');me.dbRole=me.role;
@@ -246,7 +247,7 @@ async function loadFull(){
 function weekRanges(){
   const out=[];const vw=monday(addDays(new Date(),weekOff*7));
   if(me&&me.studioId)out.push({from:vw,studio:me.role==='attendee'?null:me.studioId});
-  if(me&&me.role==='franchise')out.push({from:monday(addDays(new Date(),dashWeek*7)),studio:null});
+  if(isFr())out.push({from:monday(addDays(new Date(),dashWeek*7)),studio:null});
   return out;
 }
 async function loadLight(){
@@ -257,7 +258,7 @@ async function loadLight(){
       q(sb.from('notifications').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(20))]);
     DB.tickets=tk;DB.replies=rp;DB.bookings=[];DB.payments=[];
     DB.notes=al.map(n=>({id:n.id,title:n.title,text:n.body,at:n.created_at,read:!!n.read_at,data:n.data||{}}));
-    DB.counts={};DB.countWeeks={};lastLight=Date.now();return}
+    DB.counts={};DB.countWeeks={};lastLight=Date.now();if(!supFr())return}
   if(me.role==='coach'){
     const vw=monday(addDays(new Date(),weekOff*7));
     const [rows,al]=await Promise.all([q(sb.rpc('coach_roster',{p_from:dk(vw),p_to:dk(addDays(vw,6))})),
@@ -276,7 +277,7 @@ async function loadLight(){
     const keys=new Set();const add=d=>{keys.add('W'+dk(monday(d)));keys.add('M'+dk(d).slice(0,7))};
     add(new Date());rs.forEach(r=>{add(r.from);add(addDays(r.from,6))});
     let f=`period_key.in.(${[...keys].join(',')})`;
-    if(me.role==='franchise'){const dw=monday(addDays(new Date(),dashWeek*7));f+=`,and(paid_at.gte.${dk(dw)},paid_at.lt.${dk(addDays(dw,7))})`}
+    if(isFr()){const dw=monday(addDays(new Date(),dashWeek*7));f+=`,and(paid_at.gte.${dk(dw)},paid_at.lt.${dk(addDays(dw,7))})`}
     pq=pq.or(f);
   }
   const [bk,pay,al]=await Promise.all([q(bq),q(pq),
@@ -604,7 +605,15 @@ async function regView(){
 // ---------- shell ----------
 const TABS={attendee:[['book','Book'],['mine','My bookings'],['profile','Profile']],owner:[['schedule','Schedule'],['members','Members'],['settings','Studio settings']],franchise:[['dash','Dashboard'],['studios','Studios']],coach:[['schedule','Classes']],demo:[['book','Demo class'],['mine','My booking']],support:[['tickets','Support tickets']]};
 // the franchise owner also runs her own studio: admin tabs plus her studio's tabs
-const tabsFor=u=>u.role==='franchise'&&runsStudio(u)?[['dash','Dashboard'],['studios','Studios'],['schedule','My studio'],['members','Members'],['settings','Settings']]:TABS[u.role];
+// the support login can also switch to a read-only franchise overview (only visible in the support account)
+let supMode='tickets';try{supMode=localStorage.getItem('ja_sup_mode')==='franchise'?'franchise':'tickets'}catch(e){}
+const supFr=()=>!!me&&me.role==='support'&&supMode==='franchise';
+const isFr=()=>!!me&&(me.role==='franchise'||supFr());
+function supSwitch(){return me&&me.role==='support'?`<div class="row" style="margin:0 0 .8rem;align-items:center;gap:.6rem"><label for="supMode" style="margin:0" class="mute">View</label><select id="supMode" class="sp" style="margin:0">
+  <option value="tickets" ${supMode==='tickets'?'selected':''}>Support tickets</option><option value="franchise" ${supMode==='franchise'?'selected':''}>Franchise overview (read only)</option></select></div>`:''}
+document.addEventListener('change',e=>{if(e.target.id!=='supMode')return;supMode=e.target.value;try{localStorage.setItem('ja_sup_mode',supMode)}catch(_){}
+  tab=null;openMember=null;$('#view').innerHTML=`<div class="card mute">Loading…</div>`;refresh(true)});
+const tabsFor=u=>u.role==='support'?(supMode==='franchise'?[['dash','Dashboard'],['studios','Studios']]:TABS.support):u.role==='franchise'&&runsStudio(u)?[['dash','Dashboard'],['studios','Studios'],['schedule','My studio'],['members','Members'],['settings','Settings']]:TABS[u.role];
 const myStaff=()=>me?(DB.staff||[]).filter(r=>r.user_id===me.id):[];
 const runsStudio=u=>!!u&&!!u.studioId&&(u.role==='owner'||u.role==='franchise'&&myStaff().some(r=>r.studio_id===u.studioId&&r.role==='owner'&&r.status==='active'));
 function render(){
@@ -619,7 +628,7 @@ function render(){
     <p>Thanks for registering. Your registration needs the studio's approval before you can book classes. The studio's owners have been notified, and you'll get a notification here as soon as they approve it.</p>
     <button class="sec" id="chk">Check again</button></div>`;$('#chk').onclick=()=>refresh(true);return}
   if(me.role==='attendee'&&!me.studioId)return waitView();
-  if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash',coach:'schedule',demo:'book',support:'tickets'}[me.role];
+  if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash',coach:'schedule',demo:'book',support:supMode==='franchise'?'dash':'tickets'}[me.role];
   $('#tabs').hidden=false;
   $('#tabs').innerHTML=tabsFor(me).map(([k,l])=>`<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('');
   ({book:bookView,mine:mineView,profile:profileView,schedule:scheduleView,members:membersView,settings:settingsView,dash:dashView,studios:studiosView,tickets:ticketsView})[tab]();
@@ -694,7 +703,7 @@ const TK_LBL={open:'Open',answered:'Answered',closed:'Closed'};
 function ticketsView(){
   const all=DB.tickets||[],n=k=>all.filter(t=>t.status===k).length;
   const list=all.filter(t=>t.status===tkFilter);
-  $('#view').innerHTML=`<h2>Support tickets</h2>${pushOn?`<p class="mute" style="margin:-.3rem 0 .7rem;font-size:.85rem">🔔 New-ticket alerts are on for this phone · <a href="#" data-push="off" style="color:var(--cy)">Turn off</a></p>`:pushCard()}
+  $('#view').innerHTML=`${supSwitch()}<h2>Support tickets</h2>${pushOn?`<p class="mute" style="margin:-.3rem 0 .7rem;font-size:.85rem">🔔 New-ticket alerts are on for this phone · <a href="#" data-push="off" style="color:var(--cy)">Turn off</a></p>`:pushCard()}
   <div class="row" style="gap:.4rem;flex-wrap:wrap;margin-bottom:.8rem">${['open','answered','closed'].map(k=>`<button class="${k===tkFilter?'':'sec'} sm" data-tkf="${k}">${TK_LBL[k]} (${n(k)})</button>`).join('')}</div>
   ${list.length?list.map(t=>{const rc=(DB.replies||[]).filter(r=>r.request_id===t.id).length;
     return `<button class="card tk" data-tk="${t.id}"><div class="row"><b class="sp">${esc(t.ref)} · ${esc(t.topic)}</b><span class="mute" style="font-size:.8rem">${fmtDT(t.created_at)}</span></div>
@@ -1113,7 +1122,7 @@ function dashView(){
   const act_=activeStudios();if(dashStudio!=='all'&&!studio(dashStudio))dashStudio='all';
   const ws=monday(addDays(new Date(),dashWeek*7)),list=dashStudio==='all'?act_:[studio(dashStudio)];
   const reps=list.map(s=>({s,r:report(s,ws)}));const T=k=>reps.reduce((a,x)=>a+x.r[k],0);
-  let html=installCard()+`<h2>Franchise dashboard</h2>`+pushNudge()+notesCard(5)+annCard();
+  let html=supFr()?supSwitch()+`<h2>Franchise overview</h2><p class="mute" style="margin-top:-.4rem">Read only.</p>`:installCard()+`<h2>Franchise dashboard</h2>`+pushNudge()+notesCard(5)+annCard();
   const fresh=act_.filter(s=>s.createdAt&&new Date(s.createdAt)>addDays(new Date(),-7));
   if(fresh.length)html+=`<div class="card" style="border-color:var(--cy)"><b style="color:var(--cy)">${fresh.length} new studio${fresh.length>1?'s':''} registered this week:</b> ${fresh.map(s=>`<a href="#" data-pick="${s.id}" style="color:var(--ink)">${esc(s.name)}</a>`).join(', ')}</div>`;
   html+=`<div class="row"><div class="sp"><label for="ds">Studio</label><select id="ds"><option value="all">All studios (${act_.length})</option>${act_.map(s=>`<option value="${esc(s.id)}" ${s.id===dashStudio?'selected':''}>${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select></div></div>
@@ -1145,10 +1154,10 @@ document.addEventListener('click',e=>{const p=e.target.closest('[data-pick]');if
 function studioCard(s){const os=ownersOf(s.id),pend=pendingOwnersOf(s.id);const n=DB.users.filter(u=>u.role==='attendee'&&u.studioId===s.id).length;
   return `<div class="card"><div class="row"><div class="sp"><b>${esc(s.name)}</b> <span class="mute">${esc(s.town)}</span>${s.createdAt&&new Date(s.createdAt)>addDays(new Date(),-7)?' <span class="tag" style="color:var(--cy)">new</span>':''}
   <div class="mute">${esc(s.address)}${s.phone?' · '+esc(s.phone):''}${os.map(o=>`<br>${os.length>1?'Co-owner':'Owner'}: ${esc(fullName(o))} · ${esc(o.phone)} · ${esc(o.email)}${o.idNumber?' · ID '+esc(o.idNumber):''}`).join('')||'<br>Owner: —'}${pend.map(o=>`<br><span style="color:#ffc04d">Co-owner request: ${esc(fullName(o))} · ${esc(o.phone)}</span>`).join('')}${coachesOf(s.id).length?`<br>Coaches: ${coachesOf(s.id).map(c=>esc(fullName(c))+' · '+esc(c.phone)).join('; ')}`:''}<br>${s.spots} spots per class · ${s.tt.reduce((n,a)=>n+a.length,0)} classes a week · ${n} members · ${s.packs.length} packs<br>Registered ${fmtDT(s.createdAt)}</div></div>
-  ${s.status==='active'?`<button class="sm sec" data-pick="${s.id}">View</button>`:''}</div>${os.filter(o=>o.id!==me.id).map(o=>waBtn(o.phone,`Hi ${o.name}, this is ${fullName(me)} from SA Jump-Aholics. `,'WhatsApp '+o.name)).join(' ')}</div>`}
+  ${s.status==='active'?`<button class="sm sec" data-pick="${s.id}">View</button>`:''}</div>${me.role!=='franchise'?'':os.filter(o=>o.id!==me.id).map(o=>waBtn(o.phone,`Hi ${o.name}, this is ${fullName(me)} from SA Jump-Aholics. `,'WhatsApp '+o.name)).join(' ')}</div>`}
 function studiosView(){
   const list=activeStudios().slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
-  $('#view').innerHTML=`<h2>Studios (${list.length})</h2><p class="mute" style="margin-top:0">Studio owners appear here automatically when they register, newest first.</p>
+  $('#view').innerHTML=`${supSwitch()}<h2>Studios (${list.length})</h2><p class="mute" style="margin-top:0">Studio owners appear here automatically when they register, newest first.</p>
   ${list.map(studioCard).join('')||'<div class="card mute">No studios yet. Studio owners register from the app\'s sign-up page by choosing “Studio owner”.</div>'}
   ${waiversCard(DB.waivers||[],'Waivers kept, all studios')}${payArchiveCard(DB.payArchive||[],'Payments of removed members, all studios')}`;
 }
@@ -1166,7 +1175,7 @@ async function onAuth(ev,s){
 }
 // refresh only while the app is on screen: every 30 s, or every 5 min for the franchise dashboard
 setInterval(()=>{const f=document.activeElement;if(!session||!me||document.hidden||$('#modal').style.display==='flex'||(f&&/INPUT|TEXTAREA|SELECT/.test(f.tagName)))return;
-  if(Date.now()-lastLight>=(me.role==='franchise'?5*60e3:30e3)-1000)refresh(false)},30000);
+  if(Date.now()-lastLight>=(isFr()?5*60e3:30e3)-1000)refresh(false)},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&session&&me&&Date.now()-lastLight>60e3)refresh(false)});
 
 }
