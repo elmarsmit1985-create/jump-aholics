@@ -100,6 +100,8 @@ details.ann{border-top:1px solid var(--line);padding:.5rem 0}details.ann summary
 .note.bday b{color:var(--or)}
 @keyframes bdayGlow{0%,100%{box-shadow:0 0 6px rgba(245,10,180,.45)}50%{box-shadow:0 0 18px 4px rgba(245,10,180,.85)}}
 @media (prefers-reduced-motion:reduce){.note.bday{animation:none;box-shadow:0 0 12px rgba(245,10,180,.7)}}
+.day.vac{opacity:.45;background:repeating-linear-gradient(135deg,rgba(255,255,255,.06) 0 6px,transparent 6px 12px),var(--card);filter:grayscale(1)}
+.card.vacnote{border-color:var(--mute);background:repeating-linear-gradient(135deg,rgba(255,255,255,.04) 0 8px,transparent 8px 16px),var(--card)}
 .pw .eye:hover,.pw .eye[aria-pressed="true"]{color:var(--ink)}
 .tickgrid{display:grid;gap:.15rem .5rem;margin:.2rem 0}
 .tickgrid.days{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -191,7 +193,11 @@ function isPaid(u,d){return !!payOf(u,d)}
 const fullName=u=>u?`${u.name} ${u.surname}`:'?';
 const hasHealth=u=>u&&u.health&&u.health.some(h=>h.text&&!/^none\.?$/i.test(h.text.trim()));
 // class times are minutes after midnight, set per weekday by each studio
-const timesFor=(st,d)=>(st&&st.tt&&st.tt[d.getDay()])||[];
+// owner vacations: with nobody covering, the studio is closed (no classes) for those dates
+const vacsOf=sid=>(DB.vac||[]).filter(v=>v.studio_id===sid&&!v.cancelled_at);
+const vacOn=(st,d)=>{if(!st)return null;const k=typeof d==='string'?d:dk(d);return vacsOf(st.id).find(v=>k>=v.starts&&k<=v.ends)||null};
+const closedVac=(st,d)=>{const v=vacOn(st,d);return v&&!v.cover_user?v:null};
+const timesFor=(st,d)=>closedVac(st,d)?[]:(st&&st.tt&&st.tt[d.getDay()])||[];
 const isOpen=(st,d,m)=>timesFor(st,d).includes(m);
 const slotBk=(sid,key,h)=>DB.bookings.filter(b=>b.studioId===sid&&b.date===key&&b.hour===h&&b.status==='booked');
 // members can only see their own bookings, so open spots come from a count the database gives everyone
@@ -233,6 +239,7 @@ async function loadFull(){
   const keep=new Set(pr.map(p=>p.id));
   DB.users=pr.map(p=>mapUser(p,hu.filter(h=>keep.has(h.user_id))));
   DB.links=ln;
+  DB.vac=await q(sb.from('vacations').select('*').is('cancelled_at',null).gte('ends',dk(addDays(new Date(),-1))).order('starts')).catch(()=>[]);
   DB.waivers=o&&(frv||ownerHere)?await q(frv?sb.from('waiver_records').select('*').order('created_at',{ascending:false}):sb.from('waiver_records').select('*').eq('studio_id',sid).order('created_at',{ascending:false})).catch(()=>[]):[];
   DB.payArchive=o&&(frv||ownerHere)?await q(frv?sb.from('payment_archive').select('*').order('paid_at',{ascending:false}):sb.from('payment_archive').select('*').eq('studio_id',sid).order('paid_at',{ascending:false})).catch(()=>[]):[];
   me=session?user(session.user.id)||null:null;lastFull=Date.now();
@@ -747,11 +754,15 @@ function holidaysOf(y){if(_hol[y])return _hol[y];const o={};
   Object.entries(SA_EXTRA).forEach(([k,n])=>{if(k.startsWith(y+'-'))o[k]=n});return _hol[y]=o}
 const holidayOf=d=>holidaysOf(d.getFullYear())[dk(d)]||'';
 const holidayNote=d=>{const h=holidayOf(d);return h?`<div class="card hol"><b>Public holiday</b> · ${esc(h)}</div>`:''};
+const fmtRange=v=>`${fmtD(parseDk(v.starts))} – ${fmtD(parseDk(v.ends))}`;
+function vacNote(st,d){const v=vacOn(st,d);if(!v)return'';const cv=v.cover_user&&user(v.cover_user);
+  return v.cover_user?(me&&me.role!=='attendee'&&me.role!=='demo'?`<div class="card" style="border-color:var(--cy)"><b style="color:var(--cy)">Owner on vacation</b> · ${fmtRange(v)}<br><span class="mute">${cv?esc(fullName(cv)):'A coach'} runs the classes.</span></div>`:'')
+   :`<div class="card vacnote"><b>Studio closed</b> · ${fmtRange(v)}<br><span class="mute">${me&&(me.role==='attendee'||me.role==='demo')?'No classes in this time. Choose another day.':'You are on vacation: the calendar is greyed out and members can’t book.'}</span></div>`}
 function weekStrip(st){
   const m=monday(addDays(new Date(),weekOff*7));const today=dk(new Date());
   return `<div class="row"><button class="sec sm" data-wk="-1" aria-label="Previous week">‹</button><b class="sp" style="text-align:center">${fmtD(m)} – ${fmtD(addDays(m,6))}</b><button class="sec sm" data-wk="1" aria-label="Next week">›</button></div>
-  <div class="days">${[0,1,2,3,4,5,6].map(i=>{const d=addDays(m,i),k=dk(d);const closed=st&&!timesFor(st,d).length,hol=holidayOf(d);
-    return `<button class="day ${k===selDay?'on':''} ${k===today?'today':''} ${closed?'closed':''} ${hol?'hol':''}" data-day="${k}" ${hol?`title="${esc(hol)}"`:''}><small>${DAYN[d.getDay()]}</small><b>${d.getDate()}</b>${hol?'<small class="ph">holiday</small>':closed?'<small>closed</small>':''}</button>`}).join('')}</div>`;
+  <div class="days">${[0,1,2,3,4,5,6].map(i=>{const d=addDays(m,i),k=dk(d);const closed=st&&!timesFor(st,d).length,hol=holidayOf(d),away=closedVac(st,d);
+    return `<button class="day ${k===selDay?'on':''} ${k===today?'today':''} ${closed?'closed':''} ${away?'vac':''} ${hol&&!away?'hol':''}" data-day="${k}" ${hol?`title="${esc(hol)}"`:''}><small>${DAYN[d.getDay()]}</small><b>${d.getDate()}</b>${away?'<small>away</small>':hol?'<small class="ph">holiday</small>':closed?'<small>closed</small>':''}</button>`}).join('')}</div>`;
 }
 document.addEventListener('click',e=>{const w=e.target.closest('[data-wk]');if(w){weekOff+=+w.dataset.wk;selDay=dk(addDays(monday(addDays(new Date(),weekOff*7)),weekOff===0?((new Date().getDay()+6)%7):0));render();reloadWeek();return}
   const d=e.target.closest('[data-day]');if(d){selDay=d.dataset.day;render()}});
@@ -797,7 +808,7 @@ function bookView(){
   if(me.role!=='demo')html+=pk?`<p class="mute">${esc(pk.name)} · ${used} of ${pk.classes<99?pk.classes:'unlimited'} classes used this ${pk.period}. Cancel at least 2 hours before class.</p>`
     :`<div class="card" style="border-color:#ffc04d"><b class="warn">No membership pack yet</b><p class="mute" style="margin:.3rem 0 0">Choose a pack under Profile, or ask your studio owner to set one up, before you can book.</p></div>`;
   if(pk&&!isPaid(me,new Date()))html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">Payment outstanding</b> <span class="mute">· ${R(pk.price)} for this ${pk.period}</span>${payBlock(me)}</div>`;
-  html+=`<h3>${fmtD(d)} · ${esc(st.name)}</h3>`+holidayNote(d);
+  html+=`<h3>${fmtD(d)} · ${esc(st.name)}</h3>`+vacNote(st,d)+holidayNote(d);
   if(!timesFor(st,d).length)html+=`<div class="card mute">No classes on ${DAYN[d.getDay()]}s at this studio.</div>`;
   else html+=timesFor(st,d).map(h=>{
     const n=slotCount(st.id,selDay,h),mine=slotBk(st.id,selDay,h).find(b=>b.userId===me.id),left=Math.max(0,st.spots-n),start=startOf(selDay,h);
@@ -922,7 +933,7 @@ function scheduleView(){
   const coach=me.role==='coach';
   let html=installCard()+`<h2>${esc(st.name)} ${coach?'classes':'schedule'}</h2>`+(coach?notesCard(3)+'<p class="mute" style="margin-top:0">Live class lists. Tap Present or Absent once a class has started. ⚠ shows a member\'s health notes.</p>':pushNudge()+notesCard(5));
   if(!coach&&!st.packs.length)html+=`<div class="card" style="border-color:#ffc04d"><b class="warn">Set up your packs</b><p class="mute" style="margin:.3rem 0 0">Add your weekly and monthly packs and prices under Studio settings, so members can choose one and book.</p></div>`;
-  html+=weekStrip(st)+`<h3>${fmtD(d)}</h3>`+holidayNote(d);
+  html+=weekStrip(st)+`<h3>${fmtD(d)}</h3>`+vacNote(st,d)+holidayNote(d);
   if(!timesFor(st,d).length)html+=`<div class="card mute">No classes on ${DAYN[d.getDay()]}s.${coach?'':' Add class times under Studio settings.'}</div>`;
   else html+=timesFor(st,d).map(h=>{const bk=slotBk(st.id,selDay,h);const started=startOf(selDay,h)<=now;
     return `<div class="card"><div class="row"><span class="t" style="font-weight:700;color:var(--cy)">${slotLbl(h)}</span><span class="sp mute">${bk.length}/${st.spots} booked</span></div><div class="bar"><i style="width:${Math.min(100,bk.length/st.spots*100)}%"></i></div>
@@ -1061,10 +1072,35 @@ function waiversCard(list,title){return `<div class="card"><h3>${title} (${list.
   ${list.length?`<button class="sec" data-waivercsv style="width:100%;margin-top:.6rem">Copy all as CSV (for Excel)</button>`:''}</div>`}
 document.addEventListener('click',e=>{if(!e.target.closest('[data-waivercsv]')||!me)return;
   const list=me.role==='franchise'&&tab==='studios'?(DB.waivers||[]):(DB.waivers||[]).filter(w=>w.studio_id===me.studioId);copyCsv(waiverCsv(list),'Waivers')});
+function vacCard(st){const vs=vacsOf(st.id);
+  return `<div class="card"><h3>Vacation</h3><p class="mute" style="margin-top:0">Going away? Book your vacation dates. If nobody covers your classes, your calendar is greyed out for those days and members can't book.</p>
+  ${vs.map(v=>{const o=user(v.owner_id),cv=v.cover_user&&user(v.cover_user);return `<div class="att" style="border-color:${v.cover_user?'var(--cy)':'var(--line)'}"><div class="sp"><b>${fmtRange(v)}</b>${v.note?` · ${esc(v.note)}`:''}
+    <div class="mute">${o?esc(o.name):'Owner'} on vacation · ${v.cover_user?`${cv?esc(fullName(cv)):'Coach'} runs the classes`:'Studio closed'}</div></div>
+    <button class="sm sec" data-vaccancel="${v.id}">Cancel</button></div>`}).join('')}
+  <button id="vacBook" style="width:100%;margin-top:.4rem">🌴 Book vacation</button></div>`}
+function vacModal(st){const t=dk(new Date()),cover=(DB.staff||[]).filter(r=>r.studio_id===st.id&&r.status==='active'&&r.user_id!==me.id).map(r=>({u:user(r.user_id),role:r.role})).filter(x=>x.u);
+  modal(`<h3 style="margin-top:0">Book vacation</h3><p class="mute" style="margin-top:0">${esc(st.name)}</p>
+  <div class="row"><div class="sp"><label for="vf">From</label><input id="vf" type="date" min="${t}" value="${t}"></div><div class="sp"><label for="vt">To</label><input id="vt" type="date" min="${t}" value="${t}"></div></div>
+  <label for="vc">Who runs the classes?</label><select id="vc"><option value="">Nobody: close the studio</option>${cover.map(x=>`<option value="${x.u.id}">${esc(fullName(x.u))} (${x.role==='coach'?'coach':'co-owner'})</option>`).join('')}</select>
+  ${cover.length?'':'<p class="mute" style="font-size:.85rem;margin:.3rem 0 0">You have no approved coach, so the studio closes for these dates.</p>'}
+  <label for="vn">Note (optional)</label><input id="vn" maxlength="80" placeholder="e.g. Christmas break">
+  <div class="card" id="vinfo" style="margin:.8rem 0 0;font-size:.9rem"></div><div class="err" id="verr"></div>
+  <button id="vgo" style="width:100%;margin-top:.8rem">Book vacation</button><button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Cancel</button>`);
+  const info=async()=>{const f=$('#vf').value,to=$('#vt').value,c=$('#vc').value;if(to<f)$('#vt').value=f;
+    if(c){$('#vinfo').innerHTML=`Classes carry on as normal. <b>${esc(fullName(user(c)))}</b> gets a notification to run them.`;return}
+    $('#vinfo').innerHTML='Checking bookings…';try{const {count}=await sb.from('bookings').select('id',{count:'exact',head:true}).eq('studio_id',st.id).eq('status','booked').gte('class_date',f).lte('class_date',$('#vt').value);
+      $('#vinfo').innerHTML=`<b>The studio closes</b> from ${fmtD(parseDk(f))} to ${fmtD(parseDk($('#vt').value))}. The calendar is greyed out and members can't book.${count?`<br><span class="warn">${count} booked class${count>1?'es':''} will be cancelled and those members notified.</span>`:'<br>No classes are booked in this time.'}`}catch(e){$('#vinfo').textContent=''}};
+  ['vf','vt','vc'].forEach(i=>$('#'+i).onchange=info);info();
+  $('#vgo').onclick=async()=>{const b=$('#vgo');b.disabled=true;try{const r=await q(sb.rpc('book_vacation',{p_studio:st.id,p_from:$('#vf').value,p_to:$('#vt').value,p_cover:$('#vc').value||null,p_note:$('#vn').value.trim()||null}));
+      closeModal();await act(async()=>{},`Vacation booked${r&&r.cancelled?` · ${r.cancelled} booking${r.cancelled>1?'s':''} cancelled`:''}`)}catch(e){b.disabled=false;$('#verr').textContent=friendly(e.message||String(e))}}}
+document.addEventListener('click',e=>{if(!me||!runsStudio(me))return;
+  if(e.target.closest('#vacBook'))return vacModal(studio(me.studioId));
+  const c=e.target.closest('[data-vaccancel]');if(c){const v=(DB.vac||[]).find(x=>x.id===c.dataset.vaccancel);if(!v)return;
+    ask(`Cancel your vacation ${fmtRange(v)}? ${v.cover_user?'The cover is notified.':'The calendar opens for bookings again. Cancelled bookings are not restored.'}`,()=>act(async()=>{await q(sb.rpc('cancel_vacation',{p_id:v.id}))},'Vacation cancelled'))}});
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id&&s.status==='active');
   const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
-  $('#view').innerHTML=`<h2>Studio settings</h2>${pushCard()}
+  $('#view').innerHTML=`<h2>Studio settings</h2>${pushCard()}${vacCard(st)}
   <div class="card"><h3>Studio details</h3><label for="sdn">Studio name</label><input id="sdn" value="${esc(st.name)}"><label for="sdt">Town or suburb</label><input id="sdt" value="${esc(st.town)}">
   <label for="sda">Physical address</label><textarea id="sda" rows="2">${esc(st.address)}</textarea><label for="sdp">Studio contact number</label><input id="sdp" type="tel" value="${esc(st.phone)}">
   <button id="saveDet" style="margin-top:.6rem">Save details</button></div>
