@@ -102,6 +102,7 @@ details.ann{border-top:1px solid var(--line);padding:.5rem 0}details.ann summary
 @media (prefers-reduced-motion:reduce){.note.bday{animation:none;box-shadow:0 0 12px rgba(245,10,180,.7)}}
 .day.vac{opacity:.45;background:repeating-linear-gradient(135deg,rgba(255,255,255,.06) 0 6px,transparent 6px 12px),var(--card);filter:grayscale(1)}
 .card.vacnote{border-color:var(--mute);background:repeating-linear-gradient(135deg,rgba(255,255,255,.04) 0 8px,transparent 8px 16px),var(--card)}
+.rcrow{display:flex;justify-content:space-between;gap:1rem;padding:.3rem 0;border-bottom:1px solid var(--line)}.rcrow span:last-child{text-align:right;overflow-wrap:anywhere}
 .pw .eye:hover,.pw .eye[aria-pressed="true"]{color:var(--ink)}
 .tickgrid{display:grid;gap:.15rem .5rem;margin:.2rem 0}
 .tickgrid.days{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -287,8 +288,11 @@ async function loadLight(){
     if(isFr()){const dw=monday(addDays(new Date(),dashWeek*7));f+=`,and(paid_at.gte.${dk(dw)},paid_at.lt.${dk(addDays(dw,7))})`}
     pq=pq.or(f);
   }
-  const [bk,pay,al]=await Promise.all([q(bq),q(pq),
-    q(sb.from('notifications').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(20))]);
+  let rq=sb.from('receipts').select('*').order('issued_at',{ascending:false}).limit(500);
+  rq=me.role==='attendee'?rq.eq('user_id',me.id):isFr()?rq:me.studioId?rq.eq('studio_id',me.studioId):rq.eq('user_id',me.id);
+  const [bk,pay,al,rc]=await Promise.all([q(bq),q(pq),
+    q(sb.from('notifications').select('*').eq('user_id',me.id).order('created_at',{ascending:false}).limit(20)),q(rq).catch(()=>[])]);
+  DB.receipts=rc;
   DB.bookings=bk.map(b=>({id:b.id,userId:b.user_id,studioId:b.studio_id,date:b.class_date,hour:b.start_min,status:b.status,attended:b.attended,at:b.created_at,series:b.series_id||null,moved:!!b.rescheduled_from}));
   if(me.role==='owner'){const miss=[...new Set(DB.bookings.map(b=>b.userId).filter(id=>!user(id)))];
     if(miss.length){try{const [vp,vh]=await Promise.all([q(sb.from('profiles').select('*').in('id',miss)),q(sb.from('health_updates').select('*').in('user_id',miss).order('created_at'))]);
@@ -377,7 +381,7 @@ function notesHere(){if(!me||me.role==='attendee')return DB.notes||[];
 // birthdays of today's members stay pinned at the top with a glowing pink border
 const isBday=x=>x.data&&x.data.kind==='birthday'&&dk(new Date(x.at))===dk(new Date());
 function notesCard(n){const all=notesHere(),b=all.filter(isBday),list=[...b,...all.filter(x=>!isBday(x)).slice(0,Math.max(0,(n||5)-b.length))];if(!list.length)return'';
-  return `<div class="card"><h3>Latest notifications</h3>${list.map(x=>`<div class="note${isBday(x)?' bday':''}"><b>${esc(x.title)}</b> <span class="mute">${fmtDT(x.at)}</span><div>${esc(x.text)}</div></div>`).join('')}</div>`}
+  return `<div class="card"><h3>Latest notifications</h3>${list.map(x=>`<div class="note${isBday(x)?' bday':''}"><b>${esc(x.title)}</b> <span class="mute">${fmtDT(x.at)}</span><div>${esc(x.text)}</div>${x.data&&x.data.kind==='receipt'&&x.data.receipt_id?`<button class="sm sec" data-receipt="${x.data.receipt_id}" style="margin-top:.4rem"><i>🧾</i> View proof of payment</button>`:''}</div>`).join('')}</div>`}
 const pushNudge=()=>{let dismissed=false;try{dismissed=localStorage.getItem('ja_push_nudge')==='1'}catch(e){}return !pushOn&&!dismissed?pushCard().replace('</button></div>',`</button> <button class="sec sm" data-push="later">Not now</button></div>`):''};
 // ---------- show / hide password ----------
 const EYE='<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -952,10 +956,58 @@ document.addEventListener('click',e=>{if(!me||me.role!=='attendee')return;
     act(async()=>{await q(sb.from('profiles').update({pay_pref:m}).eq('id',me.id));await alertOwner(me.studioId,`${fullName(me)} will pay ${R(pk.price)} by ${m==='cash'?'cash at the studio':'EFT'}`)},'Your studio owner has been told')}});
 
 function healthHist(u){return (u.health||[]).map(h=>`<div class="hist ${h.orig?'orig':''}"><div class="mute">${h.orig?'Original declaration':'Health update'} · ${fmtDT(h.at)} · locked</div>${esc(h.text)}</div>`).join('')||'<div class="mute">No health declaration on record.</div>'}
+// ---- proof of payment (receipt) ----
+const PMW={cash:'Cash',eft:'EFT',pos:'Card machine',card:'Card'};
+const rcpt=id=>(DB.receipts||[]).find(r=>r.id===id);
+const R2=n=>'R'+(+n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g,' ');const fmtDY=d=>d.toLocaleDateString('en-ZA',{day:'numeric',month:'short',year:'numeric'});
+async function receiptModal(id){let r=rcpt(id);if(!r){try{r=(await q(sb.from('receipts').select('*').eq('id',id)))[0]}catch(e){}}if(!r)return toast('Proof of payment not found');
+  const row=(k,v)=>v?`<div class="rcrow"><span class="mute">${k}</span><span>${v}</span></div>`:'';
+  modal(`<div class="rcpt"><div class="row" style="align-items:center;gap:.7rem;margin-bottom:.8rem"><img src="${LOGO}" alt="" style="width:46px;height:46px;border-radius:50%">
+    <div class="sp"><b>${esc(r.studio_name)}</b><div class="mute" style="font-size:.82rem">${esc([r.studio_address,r.studio_phone].filter(Boolean).join(' · '))}</div></div></div>
+  <div class="row" style="align-items:baseline;border-top:1px solid var(--line);padding-top:.7rem"><b class="sp" style="font-size:1.1rem">Proof of payment</b>
+    ${r.cancelled_at?'<span class="tag" style="color:var(--bad);border-color:var(--bad)">Cancelled</span>':'<span class="tag" style="color:var(--ok);border-color:var(--ok)">Paid</span>'}</div>
+  <div class="mute" style="font-size:.8rem;margin:.1rem 0 .7rem">No. ${esc(r.number)} · issued ${fmtDT(r.issued_at)}</div>
+  <div style="text-align:center;padding:.7rem 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="mute" style="font-size:.8rem">Amount received</div><div style="font-size:1.8rem;font-weight:700${r.cancelled_at?';text-decoration:line-through':''}">${R2(r.amount)}</div></div>
+  <div style="font-size:.9rem;margin-top:.5rem">
+  ${row('Received from',esc(r.member_name))}${row('Contact',esc(r.member_phone||''))}${row('For',esc([r.pack_name,r.period_label].filter(Boolean).join(' · ')))}
+  ${row('Method',PMW[r.method]||esc(r.method))}${row('EFT reference',esc(r.ref||''))}${row('Date received',fmtDY(new Date(r.paid_at)))}${row('Recorded by',esc(r.recorded_by_name||''))}
+  ${r.cancelled_at?row('Cancelled',fmtDT(r.cancelled_at)):''}</div>
+  <p class="mute" style="font-size:.75rem;margin:.8rem 0 0">Confirms that ${esc(r.studio_name)} received the payment above. Proof of payment, not a tax invoice. Issued through the Jump-Aholics app.</p></div>
+  <div class="row" style="gap:.5rem;margin-top:.8rem"><button class="sp" id="rcPdf">⬇ Save as PDF</button><button class="sp sec" id="rcShare">↗ Share</button></div>
+  <button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Close</button>`);
+  $('#rcPdf').onclick=async()=>{try{const f=await receiptPdf(r);const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove()}catch(e){toast('Could not make the PDF: '+e.message)}};
+  $('#rcShare').onclick=async()=>{const txt=`Proof of payment ${r.number}\n${r.studio_name}\n${R2(r.amount)} received from ${r.member_name} (${PMW[r.method]||r.method}) on ${fmtDY(new Date(r.paid_at))}${r.pack_name?`\nFor: ${r.pack_name}, ${r.period_label}`:''}`;
+    try{const f=await receiptPdf(r);if(navigator.canShare&&navigator.canShare({files:[f]}))return await navigator.share({files:[f],title:'Proof of payment '+r.number,text:txt});
+      if(navigator.share)return await navigator.share({title:'Proof of payment '+r.number,text:txt});await navigator.clipboard.writeText(txt);toast('Copied. Paste it into WhatsApp or email.')}catch(e){if(e&&e.name!=='AbortError')toast('Could not share: '+e.message)}}}
+function loadJsPdf(){return window.jspdf?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';s.onload=ok;s.onerror=()=>no(new Error('no connection'));document.head.appendChild(s)})}
+function imgData(src){return new Promise(ok=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=160;const x=c.getContext('2d');x.beginPath();x.arc(80,80,80,0,7);x.clip();x.drawImage(i,0,0,160,160);ok(c.toDataURL('image/png'))}catch(e){ok(null)}};i.onerror=()=>ok(null);i.src=src})}
+async function receiptPdf(r0){await loadJsPdf();const {jsPDF}=window.jspdf;const d=new jsPDF({unit:'mm',format:'a5'});const W=148,L=14;let y=16;
+  const T=v=>v==null?v:String(v).replace(/[\u2013\u2014]/g,'-').replace(/[\u2018\u2019]/g,"'").replace(/[^\x00-\xFF]/g,'');const r={};for(const k in r0)r[k]=typeof r0[k]==='string'?T(r0[k]):r0[k];const _t=d.text.bind(d);d.text=(x,...a)=>_t(Array.isArray(x)?x.map(T):T(x),...a);
+  const lg=await imgData(LOGO);if(lg)d.addImage(lg,'PNG',L,y-4,16,16);
+  d.setFont('helvetica','bold');d.setFontSize(13);d.text(r.studio_name||'',L+20,y+2);d.setFont('helvetica','normal');d.setFontSize(9);d.setTextColor(100);d.text([r.studio_address,r.studio_phone].filter(Boolean).join(' · '),L+20,y+8);
+  y+=20;d.setDrawColor(220);d.line(L,y,W-L,y);y+=9;d.setTextColor(20);d.setFont('helvetica','bold');d.setFontSize(16);d.text('Proof of payment',L,y);
+  d.setFontSize(10);d.setTextColor(r.cancelled_at?190:20,r.cancelled_at?40:140,r.cancelled_at?40:70);d.text(r.cancelled_at?'CANCELLED':'PAID',W-L,y,{align:'right'});
+  y+=6;d.setFont('helvetica','normal');d.setFontSize(9);d.setTextColor(100);d.text(`No. ${r.number} · issued ${fmtDT(r.issued_at)}`,L,y);
+  y+=8;d.line(L,y,W-L,y);y+=8;d.setFontSize(9);d.text('Amount received',W/2,y,{align:'center'});y+=9;d.setTextColor(20);d.setFont('helvetica','bold');d.setFontSize(22);d.text('R '+(+r.amount).toFixed(2),W/2,y,{align:'center'});
+  y+=6;d.setDrawColor(220);d.line(L,y,W-L,y);y+=8;d.setFontSize(10);
+  [['Received from',r.member_name],['Contact',r.member_phone],['For',[r.pack_name,r.period_label].filter(Boolean).join(' · ')],['Method',PMW[r.method]||r.method],['EFT reference',r.ref],['Date received',fmtDY(new Date(r.paid_at))],['Recorded by',r.recorded_by_name],r.cancelled_at?['Cancelled',fmtDT(r.cancelled_at)]:null]
+    .filter(x=>x&&x[1]).forEach(([k,v])=>{d.setFont('helvetica','normal');d.setTextColor(110);d.text(k,L,y);d.setTextColor(20);d.text(String(v),W-L,y,{align:'right'});y+=7});
+  y+=4;d.setFontSize(8);d.setTextColor(120);d.text(d.splitTextToSize(`Confirms that ${r.studio_name} received the payment above. Proof of payment, not a tax invoice. Issued through the Jump-Aholics app.`,W-2*L),L,y);
+  const b=d.output('blob');return new File([b],`Proof of payment ${r.number}.pdf`,{type:'application/pdf'})}
+function receiptRows(list,showName){return list.map(r=>`<div class="att"><div class="sp"><b>${esc(r.number)}</b>${showName?` · ${esc(r.member_name)}`:''}<div class="mute">${R2(r.amount)} · ${PMW[r.method]||esc(r.method)} · ${fmtDY(new Date(r.paid_at))}${r.cancelled_at?' · <span style="color:var(--bad)">cancelled</span>':''}</div></div><button class="sm sec" data-receipt="${r.id}">View</button></div>`).join('')}
+function receiptsCard(sid){const list=(DB.receipts||[]).filter(r=>!sid||r.studio_id===sid);
+  return `<div class="card"><h3>Proofs of payment (${list.length})</h3><p class="mute" style="margin-top:0">Made automatically each time you record a payment, and sent to the member. Undoing a payment cancels its proof.</p>
+  ${receiptRows(list.slice(0,20),true)||'<p class="mute">None yet.</p>'}${list.length?`<button class="sec" data-rcsv="${sid||''}" style="width:100%;margin-top:.6rem">Copy all as CSV (for Excel)</button>`:''}</div>`}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-receipt]');if(b){e.preventDefault();receiptModal(b.dataset.receipt);return}
+  const c=e.target.closest('[data-rcsv]');if(c){const sid=c.dataset.rcsv;const list=(DB.receipts||[]).filter(r=>!sid||r.studio_id===sid);
+    const rows=[['Number','Studio','Member','Contact','Pack','Period','Amount','Method','EFT reference','Paid','Recorded by','Status']];
+    list.forEach(r=>rows.push([r.number,r.studio_name,r.member_name,r.member_phone||'',r.pack_name||'',r.period_label||'',(+r.amount).toFixed(2),PMW[r.method]||r.method,r.ref||'',fmtD(new Date(r.paid_at)),r.recorded_by_name||'',r.cancelled_at?'Cancelled':'Paid']));
+    copyCsv(rows.map(x=>x.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n'),'Proofs of payment')}});
 function profileView(){
   const u=me,pk=packOf(u),m=u.membership,st=studio(u.studioId);
   $('#view').innerHTML=`<h2>My profile</h2>${pushCard()}
   <div class="card"><h3>${esc(fullName(u))}</h3><div class="mute">${u.idNumber?'ID '+esc(u.idNumber.slice(0,6))+'*******<br>':''}${esc(u.phone)} · ${esc(u.email)}<br>Home studio: ${esc(st?st.name:'—')}${st&&st.phone?' · '+esc(st.phone):''}</div>${st?waBtn(st.phone,`Hi, this is ${fullName(u)}, a member at ${st.name}. `,'WhatsApp my studio'):''}</div>
+  ${(DB.receipts||[]).length?`<div class="card"><h3>My proofs of payment</h3>${receiptRows(DB.receipts.slice(0,12),false)}</div>`:''}
   <div class="card"><h3>Membership</h3>${pk?`<p>${esc(pk.name)} · ${R(pk.price)} per ${pk.period}</p><p class="mute">Member since ${fmtDT(m.startedAt)}. This ${pk.period}: ${isPaid(u,new Date())?'<b style="color:var(--ok)">paid</b>':'<b class="warn">payment outstanding</b>'}</p>${payBlock(u)}`
     :`<p class="mute" style="margin-top:0">Choose your membership pack:</p>${st&&st.packs.length?`<select id="mypk">${st.packs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${R(p.price)} per ${p.period}</option>`).join('')}</select><button id="mypkBtn" style="margin-top:.6rem">Choose this pack</button>`:'<p class="mute">Your studio has not set up packs yet.</p>'}`}
   ${m.noticeAt?`<p class="warn">Cancellation notice given ${fmtDT(m.noticeAt)}. Membership ends ${fmtD(new Date(m.endsAt))}.</p>`:pk?`<button class="sec" id="cancelMem">Give 1 month's notice to cancel</button>`:''}</div>
@@ -992,10 +1044,11 @@ document.addEventListener('click',e=>{if(!me)return;
     if(x){if(x.method==='card')return toast('Paid by card through PayFast. Refunds are done in PayFast.');
       ask(`Undo the ${PM[x.method||'cash']} payment of ${R(x.amount)} for ${fullName(u)}?`,()=>act(async()=>{await q(sb.from('payments').delete().eq('id',x.id))},'Payment removed'));return}
     modal(`<h3>Record payment</h3><p>${esc(fullName(u))} · ${esc(pk.name)} · <b>${R(pk.price)}</b></p><p class="mute">How did they pay?</p>
-    <div class="row"><button class="sp" data-paym="cash" data-u="${u.id}">Cash</button><button class="sp" data-paym="eft" data-u="${u.id}">EFT</button><button class="sp" data-paym="pos" data-u="${u.id}">Card machine</button></div>
+    <label for="payRef">EFT reference (optional)</label><input id="payRef" maxlength="40" placeholder="As shown on the bank statement">
+    <div class="row" style="margin-top:.7rem"><button class="sp" data-paym="cash" data-u="${u.id}">Cash</button><button class="sp" data-paym="eft" data-u="${u.id}">EFT</button><button class="sp" data-paym="pos" data-u="${u.id}">Card machine</button></div>
     <button class="sec" style="width:100%;margin-top:.6rem" data-a="close">Cancel</button>`);return}
-  const pm=e.target.closest('[data-paym]');if(pm){const u=user(pm.dataset.u),pk=packOf(u),k=periodKey(pk,new Date());closeModal();
-    act(async()=>{await q(sb.from('payments').insert({user_id:u.id,period_key:k,amount:pk.price,method:pm.dataset.paym,recorded_by:me.id}))},`${PM[pm.dataset.paym]} payment of ${R(pk.price)} recorded for ${fullName(u)}`);return}
+  const pm=e.target.closest('[data-paym]');if(pm){const u=user(pm.dataset.u),pk=packOf(u),k=periodKey(pk,new Date());const ref=($('#payRef')||{}).value||'';closeModal();
+    act(async()=>{await q(sb.from('payments').insert({user_id:u.id,period_key:k,amount:pk.price,method:pm.dataset.paym,recorded_by:me.id,ref:pm.dataset.paym==='eft'&&ref.trim()?ref.trim():null}))},`${PM[pm.dataset.paym]} payment of ${R(pk.price)} recorded for ${fullName(u)} · proof of payment sent`);return}
   const m=e.target.closest('[data-member]');if(m){openMember=openMember===m.dataset.member?null:m.dataset.member;render();return}
   const sp=e.target.closest('[data-setpack]');if(sp){const u=user(sp.dataset.setpack),sel=document.getElementById('mp_'+u.id);act(async()=>{await q(sb.rpc('set_member_pack',{p_user:u.id,p_pack:sel.value||null}))},'Pack updated')}
 });
@@ -1004,6 +1057,7 @@ function memberCard(u,canPay){const pk=packOf(u),pay=payOf(u,new Date()),paid=!!
   ${pk?(canPay?`<button class="sm ${paid?'yes':''}" data-pay="${u.id}">${paid?'Paid ✓ · '+pm:'Mark paid'}</button>`:`<span class="tag" style="${paid?'color:var(--ok)':'color:#ffc04d'}">${paid?'paid · '+pm:'unpaid'}</span>`):''}<button class="sm sec" data-member="${u.id}">${open?'Hide':'Details'}</button></div>
   ${open?`<div class="mute" style="margin-top:.6rem">${u.idNumber?'ID '+esc(u.idNumber)+' · ':''}${esc(u.email)}<br>Member since ${fmtDT(u.membership.startedAt)}${u.membership.endsAt?' · ends '+fmtD(new Date(u.membership.endsAt)):''}<br>POPIA consent ${fmtDT(u.popiaAt)} · Waiver v${u.waiverV||'—'} accepted ${fmtDT(u.waiverAt)}</div>
   ${canPay&&st?`<div class="row" style="margin-top:.6rem"><div class="sp"><label for="mp_${u.id}">Membership pack</label><select id="mp_${u.id}"><option value="">— none —</option>${st.packs.map(p=>`<option value="${esc(p.id)}" ${pk&&pk.id===p.id?'selected':''}>${esc(p.name)} — ${R(p.price)}</option>`).join('')}</select></div><button class="sm" data-setpack="${u.id}" style="align-self:flex-end">Save</button></div>`:''}
+  ${(()=>{const rs=(DB.receipts||[]).filter(r=>r.user_id===u.id);return rs.length?`<h3 style="margin-top:.8rem">Proofs of payment</h3>${receiptRows(rs.slice(0,6),false)}`:''})()}
   <h3 style="margin-top:.8rem">Health history</h3>${healthHist(u)}
   ${canPay?`<button class="sm sec" data-mremove="${u.id}" style="margin-top:.8rem;color:var(--bad);border-color:var(--bad)">Remove member</button>`:''}`:''}</div>`}
 const MHIST={};
@@ -1144,7 +1198,7 @@ document.addEventListener('click',e=>{if(!me||!runsStudio(me))return;
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id&&s.status==='active');
   const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
-  $('#view').innerHTML=`<h2>Studio settings</h2>${pushCard()}${vacCard(st)}
+  $('#view').innerHTML=`<h2>Studio settings</h2>${pushCard()}${vacCard(st)}${receiptsCard(st.id)}
   <div class="card"><h3>Studio details</h3><label for="sdn">Studio name</label><input id="sdn" value="${esc(st.name)}"><label for="sdt">Town or suburb</label><input id="sdt" value="${esc(st.town)}">
   <label for="sda">Physical address</label><textarea id="sda" rows="2">${esc(st.address)}</textarea><label for="sdp">Studio contact number</label><input id="sdp" type="tel" value="${esc(st.phone)}">
   <button id="saveDet" style="margin-top:.6rem">Save details</button></div>
