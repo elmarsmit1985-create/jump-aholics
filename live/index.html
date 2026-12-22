@@ -307,7 +307,8 @@ async function ensureCounts(sid,ws){
   try{const rows=await q(sb.rpc('slot_counts',{p_studio:sid,p_from:dk(ws),p_to:dk(addDays(ws,6))}));
     rows.forEach(r=>DB.counts[`${sid}|${r.class_date}|${r.start_min}`]=r.booked);render()}catch(e){DB.countWeeks[k]=0;showErr(e)}
 }
-async function refresh(full){if(!session)return;try{await loadAll(!!full)}catch(e){showErr(e)}render();showAnnouncement()}
+let triedLoad=false;
+async function refresh(full){if(!session)return;try{await loadAll(!!full)}catch(e){showErr(e)}finally{triedLoad=true}render();showAnnouncement()}
 // ---- announcements: must be read and accepted ----
 const inAud=(a,u)=>a.audience==='all'||(a.audience==='attendee'&&u.role==='attendee')||(a.audience==='owner'&&(u.role==='owner'||u.role==='franchise'))||(a.audience==='coach'&&u.role==='coach');
 const myOpenAnn=()=>me?(DB.ann||[]).filter(a=>inAud(a,me)&&!(DB.acks||[]).some(k=>k.announcement_id===a.id&&k.user_id===me.id)):[];
@@ -630,7 +631,11 @@ const runsStudio=u=>!!u&&!!u.studioId&&(u.role==='owner'||u.role==='franchise'&&
 function render(){
   if(gated())return gateView();
   if(!session)return loginView();
-  if(!me){$('#view').innerHTML=`<div class="login"><div class="card mute">Loading your account…</div></div>`;return}
+  if(!me){
+    // signed in, but the account behind it was removed: sign out and show the sign-in page instead of loading forever
+    if(triedLoad){triedLoad=false;sb.auth.signOut().catch(()=>{}).finally(()=>{session=null;me=null;try{Object.keys(localStorage).filter(k=>k.startsWith('sb-')).forEach(k=>localStorage.removeItem(k))}catch(e){}
+      loginView('<b>This account no longer exists.</b><br><span class="mute">Sign in with another account, or create a new one.</span>')});return}
+    $('#view').innerHTML=`<div class="login"><div class="card mute">Loading your account…</div></div>`;return}
   $('#hdr').hidden=false;$('#hlogo').src=LOGO;
   const st=me.studioId?studio(me.studioId):null;
   $('#hsub').textContent=`${fullName(me)} · ${{franchise:'Franchise owner',owner:'Studio owner',pending_owner:'Co-owner (pending)',coach:'Coach',pending_coach:'Coach (pending)',pending_member:'Member (awaiting approval)',demo:'Demo visitor',attendee:'Member',support:'Support'}[me.role]}${st?' · '+st.name:''}`;
