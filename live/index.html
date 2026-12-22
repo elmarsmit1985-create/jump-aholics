@@ -622,11 +622,32 @@ const TABS={attendee:[['book','Book'],['mine','My bookings'],['profile','Profile
 let supMode='tickets';try{supMode=localStorage.getItem('ja_sup_mode')==='franchise'?'franchise':'tickets'}catch(e){}
 const supFr=()=>!!me&&me.role==='support'&&supMode==='franchise';
 const isFr=()=>!!me&&(me.role==='franchise'||supFr());
+// support: move a member, coach or owner to another studio (records follow them)
+let mvFrom='',mvWho='',mvTo='';
+function peopleAt(sid){const staff=(DB.staff||[]).filter(r=>r.studio_id===sid).map(r=>({u:user(r.user_id),kind:r.role==='owner'?'Owner':'Coach',pending:r.status!=='active'})).filter(x=>x.u);
+  const mem=DB.users.filter(u=>u.studioId===sid&&['attendee','pending_member','demo'].includes(u.role)&&!staff.some(x=>x.u.id===u.id)).map(u=>({u,kind:u.role==='demo'?'Demo visitor':'Member',pending:u.role==='pending_member'}));
+  return [...staff,...mem]}
+function moveView(){const ss=DB.studios.slice().sort((a,b)=>a.name.localeCompare(b.name));const ppl=mvFrom?peopleAt(mvFrom):[];const who=ppl.find(x=>x.u.id===mvWho);
+  const sf=studio(mvFrom),st=studio(mvTo);
+  $('#view').innerHTML=`${supSwitch()}<h2>Move people</h2><p class="mute" style="margin-top:-.4rem">Move a member, coach or owner to another studio. Their details and records go with them.</p>
+  <div class="card"><label for="mvF">1 · From studio</label><select id="mvF"><option value="">Choose a studio</option>${ss.map(x=>`<option value="${x.id}" ${x.id===mvFrom?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
+  ${mvFrom?`<label for="mvW">2 · Who</label><select id="mvW"><option value="">Choose a person (${ppl.length})</option>${ppl.map(x=>`<option value="${x.u.id}" ${x.u.id===mvWho?'selected':''}>${esc(fullName(x.u))} · ${x.kind}${x.pending?' (pending)':''}</option>`).join('')}</select>`:''}
+  ${who?`<label for="mvT">3 · To studio</label><select id="mvT"><option value="">Choose a studio</option>${ss.filter(x=>x.id!==mvFrom).map(x=>`<option value="${x.id}" ${x.id===mvTo?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`:''}
+  ${who&&st?`<div class="card" style="margin:.8rem 0 0;font-size:.9rem;border-color:var(--cy)"><b>${esc(fullName(who.u))}</b> (${who.kind.toLowerCase()}) moves from <b>${esc(sf.name)}</b> to <b>${esc(st.name)}</b>.
+    <ul style="margin:.4rem 0 0;padding-left:1.1rem">${who.kind==='Member'||who.kind==='Demo visitor'?`<li>Health declarations, waiver, payments and proofs of payment move with them.</li><li>Future classes booked at ${esc(sf.name)} are cancelled; they book again at the new studio.</li><li>Their pack carries over if ${esc(st.name)} has a pack with the same name; otherwise they choose a new one.</li>`
+      :`<li>They become ${who.kind.toLowerCase()} of ${esc(st.name)} and stop being ${who.kind.toLowerCase()} of ${esc(sf.name)}.</li><li>Their other studios don't change.</li>${who.kind==='Owner'?`<li>A studio can't be left without an owner.</li>`:''}`}
+    <li>They and both studios' owners get a notification.</li></ul></div><div class="err" id="mvErr"></div><button id="mvGo" style="width:100%;margin-top:.8rem">Move ${esc(who.u.name)}</button>`:''}</div>`;
+  $('#mvF').onchange=e=>{mvFrom=e.target.value;mvWho='';mvTo='';moveView()};
+  if($('#mvW'))$('#mvW').onchange=e=>{mvWho=e.target.value;mvTo='';moveView()};
+  if($('#mvT'))$('#mvT').onchange=e=>{mvTo=e.target.value;moveView()};
+  if($('#mvGo'))$('#mvGo').onclick=()=>ask(`Move ${fullName(who.u)} from ${sf.name} to ${st.name}?`,async()=>{
+    try{const r=await q(sb.rpc('support_move_person',{p_user:who.u.id,p_from:mvFrom,p_to:mvTo}));const nm=fullName(who.u);mvFrom=mvTo;mvWho=who.u.id;mvTo='';
+      await act(async()=>{},`${nm} moved to ${st.name}${r&&r.cancelled?` · ${r.cancelled} booking${r.cancelled>1?'s':''} cancelled`:''}`)}catch(e){$('#mvErr').textContent=friendly(e.message||String(e))}})}
 function supSwitch(){return me&&me.role==='support'?`<div class="row" style="margin:0 0 .8rem;align-items:center;gap:.6rem"><label for="supMode" style="margin:0" class="mute">View</label><select id="supMode" class="sp" style="margin:0">
-  <option value="tickets" ${supMode==='tickets'?'selected':''}>Support tickets</option><option value="franchise" ${supMode==='franchise'?'selected':''}>Franchise overview (read only)</option></select></div>`:''}
+  <option value="tickets" ${supMode==='tickets'?'selected':''}>Support tickets</option><option value="franchise" ${supMode==='franchise'?'selected':''}>Franchise overview</option></select></div>`:''}
 document.addEventListener('change',e=>{if(e.target.id!=='supMode')return;supMode=e.target.value;try{localStorage.setItem('ja_sup_mode',supMode)}catch(_){}
   tab=null;openMember=null;$('#view').innerHTML=`<div class="card mute">Loading…</div>`;refresh(true)});
-const tabsFor=u=>u.role==='support'?(supMode==='franchise'?[['dash','Dashboard'],['studios','Studios']]:TABS.support):u.role==='franchise'&&runsStudio(u)?[['dash','Dashboard'],['studios','Studios'],['schedule','My studio'],['members','Members'],['settings','Settings']]:TABS[u.role];
+const tabsFor=u=>u.role==='support'?(supMode==='franchise'?[['dash','Dashboard'],['studios','Studios'],['move','Move people']]:TABS.support):u.role==='franchise'&&runsStudio(u)?[['dash','Dashboard'],['studios','Studios'],['schedule','My studio'],['members','Members'],['settings','Settings']]:TABS[u.role];
 const myStaff=()=>me?(DB.staff||[]).filter(r=>r.user_id===me.id):[];
 const runsStudio=u=>!!u&&!!u.studioId&&(u.role==='owner'||u.role==='franchise'&&myStaff().some(r=>r.studio_id===u.studioId&&r.role==='owner'&&r.status==='active'));
 function render(){
@@ -648,7 +669,7 @@ function render(){
   if(!tab||!tabsFor(me).some(([k])=>k===tab))tab={attendee:'book',owner:'schedule',franchise:'dash',coach:'schedule',demo:'book',support:supMode==='franchise'?'dash':'tickets'}[me.role];
   $('#tabs').hidden=false;
   $('#tabs').innerHTML=tabsFor(me).map(([k,l])=>`<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('');
-  ({book:bookView,mine:mineView,profile:profileView,schedule:scheduleView,members:membersView,settings:settingsView,dash:dashView,studios:studiosView,tickets:ticketsView})[tab]();
+  ({book:bookView,mine:mineView,profile:profileView,schedule:scheduleView,members:membersView,settings:settingsView,dash:dashView,studios:studiosView,tickets:ticketsView,move:moveView})[tab]();
   $('#helpBtn').hidden=me.role==='support';
   if(me.role!=='attendee'&&me.role!=='demo'&&me.role!=='support'&&!['dash','studios'].includes(tab))$('#view').insertAdjacentHTML('afterbegin',studioBar());
 }
