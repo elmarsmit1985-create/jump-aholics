@@ -1043,9 +1043,10 @@ document.addEventListener('click',e=>{if(!me)return;
   const p=e.target.closest('[data-pay]');if(p){const u=user(p.dataset.pay),pk=packOf(u);if(!pk)return toast('Put this member on a pack first');const k=periodKey(pk,new Date());const x=DB.payments.find(y=>y.userId===u.id&&y.key===k);
     if(x){if(x.method==='card')return toast('Paid by card through PayFast. Refunds are done in PayFast.');
       ask(`Undo the ${PM[x.method||'cash']} payment of ${R(x.amount)} for ${fullName(u)}?`,()=>act(async()=>{await q(sb.from('payments').delete().eq('id',x.id))},'Payment removed'));return}
-    modal(`<h3>Record payment</h3><p>${esc(fullName(u))} · ${esc(pk.name)} · <b>${R(pk.price)}</b></p><p class="mute">How did they pay?</p>
-    <label for="payRef">EFT reference (optional)</label><input id="payRef" maxlength="40" placeholder="As shown on the bank statement">
-    <div class="row" style="margin-top:.7rem"><button class="sp" data-paym="cash" data-u="${u.id}">Cash</button><button class="sp" data-paym="eft" data-u="${u.id}">EFT</button><button class="sp" data-paym="pos" data-u="${u.id}">Card machine</button></div>
+    modal(`<h3>Record payment</h3><p>${esc(fullName(u))} · ${esc(pk.name)} · <b>${R(pk.price)}</b></p>
+    <label for="payRef">EFT reference (optional, for EFT)</label><input id="payRef" maxlength="40" placeholder="As shown on the bank statement">
+    <p class="mute" style="margin:.8rem 0 0">How did they pay? A proof of payment is sent to the member.</p>
+    <div class="row" style="margin-top:.5rem"><button class="sp" data-paym="cash" data-u="${u.id}">Cash</button><button class="sp" data-paym="eft" data-u="${u.id}">EFT</button><button class="sp" data-paym="pos" data-u="${u.id}">Card machine</button></div>
     <button class="sec" style="width:100%;margin-top:.6rem" data-a="close">Cancel</button>`);return}
   const pm=e.target.closest('[data-paym]');if(pm){const u=user(pm.dataset.u),pk=packOf(u),k=periodKey(pk,new Date());const ref=($('#payRef')||{}).value||'';closeModal();
     act(async()=>{await q(sb.from('payments').insert({user_id:u.id,period_key:k,amount:pk.price,method:pm.dataset.paym,recorded_by:me.id,ref:pm.dataset.paym==='eft'&&ref.trim()?ref.trim():null}))},`${PM[pm.dataset.paym]} payment of ${R(pk.price)} recorded for ${fullName(u)} · proof of payment sent`);return}
