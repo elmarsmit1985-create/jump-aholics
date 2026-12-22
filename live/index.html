@@ -307,8 +307,9 @@ async function ensureCounts(sid,ws){
   try{const rows=await q(sb.rpc('slot_counts',{p_studio:sid,p_from:dk(ws),p_to:dk(addDays(ws,6))}));
     rows.forEach(r=>DB.counts[`${sid}|${r.class_date}|${r.start_min}`]=r.booked);render()}catch(e){DB.countWeeks[k]=0;showErr(e)}
 }
-let triedLoad=false;
-async function refresh(full){if(!session)return;try{await loadAll(!!full)}catch(e){showErr(e)}finally{triedLoad=true}render();showAnnouncement()}
+let triedLoad=null;
+// triedLoad = the user id whose data finished loading (so a missing account is only judged for the account that is signed in now)
+async function refresh(full){if(!session)return;const uid=session.user.id;try{await loadAll(!!full)}catch(e){showErr(e)}finally{if(session&&session.user.id===uid)triedLoad=uid}render();showAnnouncement()}
 // ---- announcements: must be read and accepted ----
 const inAud=(a,u)=>a.audience==='all'||(a.audience==='attendee'&&u.role==='attendee')||(a.audience==='owner'&&(u.role==='owner'||u.role==='franchise'))||(a.audience==='coach'&&u.role==='coach');
 const myOpenAnn=()=>me?(DB.ann||[]).filter(a=>inAud(a,me)&&!(DB.acks||[]).some(k=>k.announcement_id===a.id&&k.user_id===me.id)):[];
@@ -655,7 +656,7 @@ function render(){
   if(!session)return loginView();
   if(!me){
     // signed in, but the account behind it was removed: sign out and show the sign-in page instead of loading forever
-    if(triedLoad){triedLoad=false;window.__gone=Date.now();sb.auth.signOut().catch(()=>{}).finally(()=>{session=null;me=null;try{Object.keys(localStorage).filter(k=>k.startsWith('sb-')).forEach(k=>localStorage.removeItem(k))}catch(e){}
+    if(triedLoad&&session&&triedLoad===session.user.id&&!(DB.users||[]).some(u=>u.id===session.user.id)){triedLoad=null;window.__gone=Date.now();sb.auth.signOut().catch(()=>{}).finally(()=>{session=null;me=null;try{Object.keys(localStorage).filter(k=>k.startsWith('sb-')).forEach(k=>localStorage.removeItem(k))}catch(e){}
       loginView('<b>This account no longer exists.</b><br><span class="mute">Sign in with another account, or create a new one.</span>')});return}
     $('#view').innerHTML=`<div class="login"><div class="card mute">Loading your account…</div></div>`;return}
   $('#hdr').hidden=false;$('#hlogo').src=LOGO;
@@ -1331,7 +1332,7 @@ async function onAuth(ev,s){
   if(ev==='PASSWORD_RECOVERY'){session=s;modal(`<h3>Choose a new password</h3><label for="np1">New password</label><input id="np1" type="password" autocomplete="new-password"><label for="np2">Confirm new password</label><input id="np2" type="password" autocomplete="new-password"><div class="err" id="nperr"></div><button id="npbtn" style="width:100%;margin-top:1rem">Save new password</button>`);
     $('#npbtn').onclick=async()=>{const a=$('#np1').value;if(a.length<8)return $('#nperr').textContent='At least 8 characters.';if(a!==$('#np2').value)return $('#nperr').textContent='Passwords do not match.';
       const {error}=await sb.auth.updateUser({password:a});if(error)return $('#nperr').textContent=friendly(error);closeModal();toast('Password changed')};}
-  const was=session&&session.user.id;session=s;
+  const was=session&&session.user.id;session=s;if(!s||was!==s.user.id)triedLoad=null;
   if(!s){me=null;DB={studios:[],users:[],bookings:[],payments:[],links:[],alerts:[],counts:{},countWeeks:{}};tab=null;closeModal();return loginView()}
   if(was!==s.user.id||ev==='SIGNED_IN'||ev==='INITIAL_SESSION'){render();await checkPush();await refresh(true)}
 }
