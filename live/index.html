@@ -460,7 +460,7 @@ document.addEventListener('click',async e=>{const g=e.target.closest('[data-gate
   gateTried=true;gateView()});
 addEventListener('appinstalled',()=>{if(gated()){gateDone=true;gateView()}});
 function loginView(msg){
-  if(!msg&&window.__gone)msg='<b>This account no longer exists.</b><br><span class="mute">Sign in with another account, or create a new one.</span>';window.__gone=0;
+  if(!msg&&window.__gone&&Date.now()-window.__gone<8000)msg='<b>This account no longer exists.</b><br><span class="mute">Sign in with another account, or create a new one.</span>';
   if(gated())return gateView();
   if(supportCode&&!msg){const code=supportCode;
     $('#hdr').hidden=true;$('#tabs').hidden=true;$('#view').innerHTML=`<div class="login"><div class="card mute">Loading…</div></div>`;
@@ -634,7 +634,7 @@ function render(){
   if(!session)return loginView();
   if(!me){
     // signed in, but the account behind it was removed: sign out and show the sign-in page instead of loading forever
-    if(triedLoad){triedLoad=false;window.__gone=1;sb.auth.signOut().catch(()=>{}).finally(()=>{session=null;me=null;try{Object.keys(localStorage).filter(k=>k.startsWith('sb-')).forEach(k=>localStorage.removeItem(k))}catch(e){}
+    if(triedLoad){triedLoad=false;window.__gone=Date.now();sb.auth.signOut().catch(()=>{}).finally(()=>{session=null;me=null;try{Object.keys(localStorage).filter(k=>k.startsWith('sb-')).forEach(k=>localStorage.removeItem(k))}catch(e){}
       loginView('<b>This account no longer exists.</b><br><span class="mute">Sign in with another account, or create a new one.</span>')});return}
     $('#view').innerHTML=`<div class="login"><div class="card mute">Loading your account…</div></div>`;return}
   $('#hdr').hidden=false;$('#hlogo').src=LOGO;
