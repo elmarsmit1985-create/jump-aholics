@@ -1284,7 +1284,7 @@ function dashView(){
   const act_=activeStudios();if(dashStudio!=='all'&&!studio(dashStudio))dashStudio='all';
   const ws=monday(addDays(new Date(),dashWeek*7)),list=dashStudio==='all'?act_:[studio(dashStudio)];
   const reps=list.map(s=>({s,r:report(s,ws)}));const T=k=>reps.reduce((a,x)=>a+x.r[k],0);
-  let html=supFr()?supSwitch()+`<h2>Franchise overview</h2><p class="mute" style="margin-top:-.4rem">Read only.</p>`:installCard()+`<h2>Franchise dashboard</h2>`+pushNudge()+notesCard(5)+annCard();
+  let html=supFr()?supSwitch()+`<h2>Franchise overview</h2><p class="mute" style="margin-top:-.4rem">View only. To move someone between studios, use Move people.</p>`:installCard()+`<h2>Franchise dashboard</h2>`+pushNudge()+notesCard(5)+annCard();
   const fresh=act_.filter(s=>s.createdAt&&new Date(s.createdAt)>addDays(new Date(),-7));
   if(fresh.length)html+=`<div class="card" style="border-color:var(--cy)"><b style="color:var(--cy)">${fresh.length} new studio${fresh.length>1?'s':''} registered this week:</b> ${fresh.map(s=>`<a href="#" data-pick="${s.id}" style="color:var(--ink)">${esc(s.name)}</a>`).join(', ')}</div>`;
   html+=`<div class="row"><div class="sp"><label for="ds">Studio</label><select id="ds"><option value="all">All studios (${act_.length})</option>${act_.map(s=>`<option value="${esc(s.id)}" ${s.id===dashStudio?'selected':''}>${esc(s.name)} — ${esc(s.town)}</option>`).join('')}</select></div></div>
