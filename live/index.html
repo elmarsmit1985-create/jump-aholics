@@ -45,7 +45,9 @@ header img{width:42px;height:42px;border-radius:50%}
 .trial button{min-height:32px;padding:.2rem .6rem;font-size:.8rem;background:transparent;border:1px solid #ffc2ec;color:#ffc2ec}
 main{max-width:860px;margin:0 auto;padding:1rem 1rem 6rem}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#1b1c36;border-top:1px solid var(--line);z-index:10}
-nav button{flex:1;background:none;color:var(--mute);border-radius:0;font-weight:500;font-size:.85rem}
+nav button{flex:1 1 0;min-width:0;padding:.55rem .1rem;background:none;color:var(--mute);border-radius:0;font-weight:500;font-size:min(.85rem,3.3vw);line-height:1.15;white-space:normal}
+header .sp{min-width:0}header .sp b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#hsub{font-size:min(.85rem,3.4vw);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+header button{flex-shrink:0;font-size:min(.85rem,3.4vw)}
 nav button.on{color:var(--or);box-shadow:inset 0 3px 0 var(--or)}
 .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.35rem;margin:.6rem 0 1rem}
 .day{background:var(--card);border:2px solid transparent;border-radius:10px;padding:.45rem .1rem;text-align:center;color:var(--ink);min-height:58px;font-weight:500}
