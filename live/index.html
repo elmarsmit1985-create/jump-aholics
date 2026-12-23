@@ -44,6 +44,7 @@ header img{width:42px;height:42px;border-radius:50%}
 .trial select{width:auto;padding:.3rem .5rem;font-size:.85rem;background:#1b1c36}
 .trial button{min-height:32px;padding:.2rem .6rem;font-size:.8rem;background:transparent;border:1px solid #ffc2ec;color:#ffc2ec}
 main{max-width:860px;margin:0 auto;padding:1rem 1rem 6rem}
+#updBar{position:fixed;left:.6rem;right:.6rem;bottom:4.6rem;z-index:50;display:flex;gap:.6rem;align-items:center;justify-content:space-between;background:#F50AB4;color:#fff;border-radius:12px;padding:.55rem .6rem .55rem .9rem;font-weight:500;box-shadow:0 6px 20px rgba(0,0,0,.35)}#updBar button{background:#fff;color:#B0077A;min-height:36px;padding:.3rem .8rem;flex-shrink:0}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#1b1c36;border-top:1px solid var(--line);z-index:10}
 nav button{flex:1 1 0;min-width:0;padding:.55rem .1rem;background:none;color:var(--mute);border-radius:0;font-weight:500;font-size:min(.85rem,3.3vw);line-height:1.15;white-space:normal}
 header .sp{min-width:0}header .sp b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#hsub{font-size:min(.85rem,3.4vw);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
@@ -1356,6 +1357,15 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&session&&
 
 }
 </script>
-<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{})</script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+// New-version check: remembers the version it opened with, and when a newer one is online shows an Update bar
+(function(){let base=null,shown=false;
+  const ver=()=>fetch('sw.js?c='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>(t.match(/ja-live-v\d+/)||[])[0]||null).catch(()=>null);
+  const bar=()=>{if(shown)return;shown=true;const d=document.createElement('div');d.id='updBar';
+    d.innerHTML='<span>A new version of the app is ready.</span><button id="updGo">Update now</button>';
+    document.body.appendChild(d);document.getElementById('updGo').onclick=()=>{navigator.serviceWorker&&navigator.serviceWorker.getRegistration().then(r=>r&&r.update()).finally(()=>location.reload())}};
+  const check=async()=>{const v=await ver();if(!v)return;if(!base){base=v;return}if(v!==base)bar()};
+  check();document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});setInterval(check,15*60e3);
+})();</script>
 </body>
 </html>
