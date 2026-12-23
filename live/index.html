@@ -1224,6 +1224,16 @@ document.addEventListener('click',e=>{if(!me||!runsStudio(me))return;
   if(e.target.closest('#vacBook'))return vacModal(studio(me.studioId));
   const c=e.target.closest('[data-vaccancel]');if(c){const v=(DB.vac||[]).find(x=>x.id===c.dataset.vaccancel);if(!v)return;
     ask(`Cancel your vacation ${fmtRange(v)}? ${v.cover_user?'The cover is notified.':'The calendar opens for bookings again. Cancelled bookings are not restored.'}`,()=>act(async()=>{await q(sb.rpc('cancel_vacation',{p_id:v.id}))},'Vacation cancelled'))}});
+function editPackModal(id){
+  const st=studio(me.studioId),p=(st.packs||[]).find(x=>x.id===id);if(!p)return;
+  const n=DB.users.filter(u=>u.role==='attendee'&&u.membership.packId===id).length;
+  modal(`<h3>Edit pack</h3><label for="epn">Pack name</label><input id="epn" value="${esc(p.name)}">
+  <div class="packrow"><div><label for="epp">Period</label><select id="epp" ${n?'disabled':''}><option value="week" ${p.period==='week'?'selected':''}>Weekly</option><option value="month" ${p.period==='month'?'selected':''}>Monthly</option></select></div><div><label for="epc">Classes</label><input id="epc" type="number" min="1" value="${p.classes}"></div><div><label for="epr">Price (R)</label><input id="epr" type="number" min="0" step="0.01" value="${p.price}"></div></div>
+  <p class="mute" style="margin:.5rem 0 0">${n?`${n} member${n>1?'s are':' is'} on this pack. A new price or number of classes applies from their next payment, and they get a notification. Payments and proofs of payment already made stay the same. The period can't change while members are on the pack.`:'No members are on this pack yet.'} Use 99 classes for unlimited.</p>
+  <div class="err" id="eperr"></div><button id="epSave" style="width:100%;margin-top:.8rem">Save changes</button><button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Cancel</button>`);
+  $('#epSave').onclick=()=>{const nm=$('#epn').value.trim();if(!nm)return $('#eperr').textContent='Give the pack a name';
+    const c=Math.max(1,+$('#epc').value||1),pr=Math.max(0,+$('#epr').value||0),per=$('#epp').value||p.period;closeModal();
+    act(async()=>{await q(sb.rpc('update_pack',{p_id:id,p_name:nm,p_period:per,p_classes:c,p_price:pr}))},'Pack updated')}}
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id&&s.status==='active');
   const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
@@ -1236,7 +1246,7 @@ function settingsView(){
   <label>Class timetable</label><div id="ttEd">${ttEditor(st)}</div>
   <p class="mute" style="margin:.5rem 0 0">Removing a class time cancels members' future bookings in that class. They are notified, and you can WhatsApp them.</p>
   <button id="saveCls" style="margin-top:.6rem">Save class settings</button></div>
-  <div class="card"><h3>Packs and pricing</h3>${st.packs.map(p=>`<div class="att"><div class="sp"><b>${esc(p.name)}</b><div class="mute">${p.classes>=99?'Unlimited':p.classes+' classes'} per ${p.period} · ${R(p.price)}</div></div><button class="sm sec" data-delpack="${p.id}">Remove</button></div>`).join('')||'<p class="mute">No packs yet.</p>'}
+  <div class="card"><h3>Packs and pricing</h3>${st.packs.map(p=>`<div class="att"><div class="sp"><b>${esc(p.name)}</b><div class="mute">${p.classes>=99?'Unlimited':p.classes+' classes'} per ${p.period} · ${R(p.price)}</div></div><button class="sm" data-editpack="${p.id}">Edit</button> <button class="sm sec" data-delpack="${p.id}">Remove</button></div>`).join('')||'<p class="mute">No packs yet.</p>'}
   <div class="row" style="margin-top:.6rem"><div class="sp"><label for="pn">Pack name</label><input id="pn" placeholder="Weekly 2 classes"></div></div>
   <div class="packrow"><div><label for="pp">Period</label><select id="pp"><option value="week">Weekly</option><option value="month">Monthly</option></select></div><div><label for="pc">Classes</label><input id="pc" type="number" min="1" value="4"></div><div><label for="pr">Price (R)</label><input id="pr" type="number" min="0" value="300"></div></div>
   <p class="mute" style="margin:.35rem 0 0">Classes: number per week or month. Use 99 for unlimited.</p>
@@ -1258,6 +1268,7 @@ function settingsView(){
 }
 document.addEventListener('click',e=>{
   if(!runsStudio(me))return;const sid=me.studioId;
+  const ep=e.target.closest('[data-editpack]');if(ep){editPackModal(ep.dataset.editpack);return}
   const dp=e.target.closest('[data-delpack]');if(dp){if(DB.users.some(u=>u.role==='attendee'&&u.membership.packId===dp.dataset.delpack))return toast('Members are on this pack — move them first');
     act(async()=>{await q(sb.from('packs').update({active:false}).eq('id',dp.dataset.delpack))},'Pack removed');return}
   const lr=e.target.closest('[data-linkreq]');if(lr){act(async()=>{await q(sb.from('studio_links').insert({a:sid,b:lr.dataset.linkreq}));await alertOwner(lr.dataset.linkreq,`Link request from ${studio(sid).name}`)},'Link request sent');return}

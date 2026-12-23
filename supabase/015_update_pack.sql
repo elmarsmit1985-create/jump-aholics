@@ -1,0 +1,2 @@
+-- Owners can edit a pack (name, classes, price; period only when no members are on it).
+-- Members on the pack are notified when the price or classes change. See migration owner_edit_pack.
