@@ -245,6 +245,7 @@ async function loadFull(){
   DB.vac=await q(sb.from('vacations').select('*').is('cancelled_at',null).gte('ends',dk(addDays(new Date(),-1))).order('starts')).catch(()=>[]);
   DB.waivers=o&&(frv||ownerHere)?await q(frv?sb.from('waiver_records').select('*').order('created_at',{ascending:false}):sb.from('waiver_records').select('*').eq('studio_id',sid).order('created_at',{ascending:false})).catch(()=>[]):[];
   DB.payArchive=o&&(frv||ownerHere)?await q(frv?sb.from('payment_archive').select('*').order('paid_at',{ascending:false}):sb.from('payment_archive').select('*').eq('studio_id',sid).order('paid_at',{ascending:false})).catch(()=>[]):[];
+  DB.packReq=o?await q(sb.from('pack_requests').select('*').eq('status','pending').order('created_at')).catch(()=>[]):[];
   me=session?user(session.user.id)||null:null;lastFull=Date.now();
   // a person can own one studio and coach at another: what they can do follows the studio they have selected
   if(me&&me.role!=='attendee'){const row=myStaff().find(r=>r.studio_id===me.studioId&&r.status==='active');me.dbRole=me.role;
@@ -1033,12 +1034,29 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-receipt]')
     const rows=[['Number','Studio','Member','Contact','Pack','Period','Amount','Method','EFT reference','Paid','Recorded by','Status']];
     list.forEach(r=>rows.push([r.number,r.studio_name,r.member_name,r.member_phone||'',r.pack_name||'',r.period_label||'',(+r.amount).toFixed(2),PMW[r.method]||r.method,r.ref||'',fmtD(new Date(r.paid_at)),r.recorded_by_name||'',r.cancelled_at?'Cancelled':'Paid']));
     copyCsv(rows.map(x=>x.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n'),'Proofs of payment')}});
+function packChangeBlock(u,st,pk){if(!st)return '';const r=(DB.packReq||[]).find(x=>x.user_id===u.id);
+  if(r){const np=st.packs.find(p=>p.id===r.to_pack);return `<div class="att" style="border-color:#ffc04d;margin:.6rem 0"><div class="sp"><b>Pack change requested</b><div class="mute">To ${np?esc(np.name)+' · '+R(np.price)+' per '+np.period:'a new pack'} · asked ${fmtDT(r.created_at)}<br>Waiting for your studio to approve.</div></div><button class="sm sec" id="pkCancel">Cancel</button></div>`}
+  return st.packs.filter(p=>p.id!==pk.id).length?`<button class="sec" id="pkChange" style="margin:.6rem 0;width:100%">Ask to change my pack</button>`:''}
+function packChangeModal(u,st,pk){const others=st.packs.filter(p=>p.id!==pk.id);
+  modal(`<h3>Change my pack</h3><p class="mute" style="margin-top:0">Now: <b>${esc(pk.name)}</b> · ${R(pk.price)} per ${pk.period}</p>
+  <label for="pcSel">New pack</label><select id="pcSel">${others.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${R(p.price)} per ${p.period}</option>`).join('')}</select>
+  <p class="mute">Your studio owner gets your request and approves or declines it. If approved, the new pack applies from your next payment. Payments already made stay the same.</p>
+  <button id="pcSend" style="width:100%">Send request</button><button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Cancel</button>`);
+  $('#pcSend').onclick=()=>{const v=$('#pcSel').value;closeModal();act(async()=>{await q(sb.rpc('request_pack_change',{p_pack:v}))},'Request sent to your studio')}}
+function packReqCard(st){const rs=(DB.packReq||[]).filter(r=>r.studio_id===st.id);if(!rs.length)return '';
+  const pn=id=>{const p=st.packs.find(x=>x.id===id);return p?`${esc(p.name)} (${R(p.price)} per ${p.period})`:'—'};
+  return `<h2>Pack change requests (${rs.length})</h2>${rs.map(r=>{const m=user(r.user_id);return `<div class="card" style="border-color:#ffc04d"><b>${m?esc(fullName(m)):'Member'}</b> <span class="tag" style="color:#ffc04d">wants to change pack</span>
+  <div class="mute">From ${pn(r.from_pack)}<br>To <b style="color:var(--ink)">${pn(r.to_pack)}</b><br>Asked ${fmtDT(r.created_at)} · applies from their next payment</div>
+  <div class="row" style="gap:.5rem;margin-top:.6rem"><button class="sm" data-pkok="${r.id}">Approve</button><button class="sm sec" data-pkno="${r.id}">Decline</button></div></div>`}).join('')}`}
+document.addEventListener('click',e=>{const ok=e.target.closest('[data-pkok]'),no=e.target.closest('[data-pkno]');if(!ok&&!no)return;
+  const id=(ok||no).dataset[ok?'pkok':'pkno'];
+  ask(ok?'Approve this pack change? The member is told, and the new price applies from their next payment.':'Decline this pack change? The member is told their pack stays the same.',()=>act(async()=>{await q(sb.rpc('decide_pack_request',{p_id:id,p_approve:!!ok}))},ok?'Pack change approved':'Pack change declined'))});
 function profileView(){
   const u=me,pk=packOf(u),m=u.membership,st=studio(u.studioId);
   $('#view').innerHTML=`<h2>My profile</h2>${pushCard()}
   <div class="card"><h3>${esc(fullName(u))}</h3><div class="mute">${u.idNumber?'ID '+esc(u.idNumber.slice(0,6))+'*******<br>':''}${esc(u.phone)} · ${esc(u.email)}<br>Home studio: ${esc(st?st.name:'—')}${st&&st.phone?' · '+esc(st.phone):''}</div>${st?waBtn(st.phone,`Hi, this is ${fullName(u)}, a member at ${st.name}. `,'WhatsApp my studio'):''}</div>
   ${(DB.receipts||[]).length?`<div class="card"><h3>My proofs of payment</h3>${receiptRows(DB.receipts.slice(0,12),false)}</div>`:''}
-  <div class="card"><h3>Membership</h3>${pk?`<p>${esc(pk.name)} · ${R(pk.price)} per ${pk.period}</p><p class="mute">Member since ${fmtDT(m.startedAt)}. This ${pk.period}: ${isPaid(u,new Date())?'<b style="color:var(--ok)">paid</b>':'<b class="warn">payment outstanding</b>'}</p>${payBlock(u)}`
+  <div class="card"><h3>Membership</h3>${pk?`<p>${esc(pk.name)} · ${R(pk.price)} per ${pk.period}</p><p class="mute">Member since ${fmtDT(m.startedAt)}. This ${pk.period}: ${isPaid(u,new Date())?'<b style="color:var(--ok)">paid</b>':'<b class="warn">payment outstanding</b>'}</p>${payBlock(u)}${packChangeBlock(u,st,pk)}`
     :`<p class="mute" style="margin-top:0">Choose your membership pack:</p>${st&&st.packs.length?`<select id="mypk">${st.packs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${R(p.price)} per ${p.period}</option>`).join('')}</select><button id="mypkBtn" style="margin-top:.6rem">Choose this pack</button>`:'<p class="mute">Your studio has not set up packs yet.</p>'}`}
   ${m.noticeAt?`<p class="warn">Cancellation notice given ${fmtDT(m.noticeAt)}. Membership ends ${fmtD(new Date(m.endsAt))}.</p>`:pk?`<button class="sec" id="cancelMem">Give 1 month's notice to cancel</button>`:''}</div>
   <div class="card"><h3>Health declaration</h3><p class="mute" style="margin-top:0">Your original declaration can't be changed. If your health changes, you must add an update before your next class — your studio owner is notified.</p>${healthHist(u)}
@@ -1046,6 +1064,8 @@ function profileView(){
   <button id="huBtn" style="margin-top:.6rem">Submit update</button></div>
   <div class="card"><h3>Agreements</h3><p class="mute">POPIA consent given ${fmtDT(u.popiaAt)}<br>Liability waiver v${u.waiverV||WAIVER_V} accepted ${fmtDT(u.waiverAt)}</p><button class="sec sm" id="vw">View waiver</button></div>`;
   $('#vw').onclick=()=>modal(`<div class="waiver" style="max-height:none">${WAIVER_HTML}</div><button style="width:100%;margin-top:1rem" data-a="close">Close</button>`);
+  const pcb=$('#pkChange');if(pcb)pcb.onclick=()=>packChangeModal(u,st,pk);
+  const pcx=$('#pkCancel');if(pcx)pcx.onclick=()=>ask('Cancel your request to change pack?',()=>act(async()=>{await q(sb.rpc('cancel_pack_request'))},'Request cancelled'));
   const mp=$('#mypkBtn');if(mp)mp.onclick=()=>act(async()=>{await q(sb.from('profiles').update({pack_id:$('#mypk').value}).eq('id',me.id))},'Pack chosen');
   const cm=$('#cancelMem');if(cm)cm.onclick=()=>ask('Give one month\'s notice to cancel your membership? You remain liable for payment during the notice period.',()=>{const t=new Date();const e=new Date(t);e.setMonth(e.getMonth()+1);
     act(async()=>{await q(sb.from('profiles').update({notice_at:t.toISOString(),ends_at:e.toISOString()}).eq('id',me.id));await alertOwner(me.studioId,`Membership notice: ${fullName(me)} · ends ${fmtD(e)}`)},'Notice given')});
@@ -1109,7 +1129,7 @@ function membersView(){
   const unpaid=ms.filter(u=>packOf(u)&&!isPaid(u,new Date())).length;
   const demos=DB.users.filter(u=>u.role==='demo'&&u.studioId===st.id),waiting=DB.users.filter(u=>u.role==='pending_member'&&u.studioId===st.id);
   waiting.forEach(u=>{if(!(u.id in MHIST)){MHIST[u.id]=null;sb.rpc('member_history',{p_user:u.id}).then(({data})=>{MHIST[u.id]=data||[];if(tab==='members')membersView()})}});
-  $('#view').innerHTML=`${waiting.length?`<h2>Waiting for approval (${waiting.length})</h2><p class="mute" style="margin-top:0">These people registered with an ID number that was removed from a studio before. They can't book until you approve them.</p>${waiting.map(u=>{const h=MHIST[u.id];
+  $('#view').innerHTML=`${packReqCard(st)}${waiting.length?`<h2>Waiting for approval (${waiting.length})</h2><p class="mute" style="margin-top:0">These people registered with an ID number that was removed from a studio before. They can't book until you approve them.</p>${waiting.map(u=>{const h=MHIST[u.id];
     return `<div class="card" style="border-color:#ffc04d"><b>${esc(fullName(u))}</b> <span class="tag" style="color:#ffc04d">re-registered</span><div class="mute">ID ${esc(u.idNumber||'—')} · ${esc(u.phone)} · ${esc(u.email)}<br>Registered ${fmtDT(u.createdAt)}</div>
     <div style="margin:.5rem 0;font-size:.9rem">${h===null||h===undefined?'<span class="mute">Checking history…</span>':h.length?h.map(x=>`✓ ID verified: ${x.outcome==='declined'?'declined at':'removed from'} <b>${esc(x.studio||'a studio')}</b> on ${fmtD(new Date(x.removed_at))}${x.reason?` · <i>${esc(x.reason)}</i>`:''}${x.removed_by?` <span class="mute">(by ${esc(x.removed_by)})</span>`:''}`).join('<br>'):'<span class="mute">No earlier removal found.</span>'}</div>
     <div class="row" style="gap:.5rem"><button class="sm" data-mapprove="${u.id}">Approve</button><button class="sm sec" data-mdecline="${u.id}">Decline</button></div></div>`}).join('')}`:''}${demos.length?`<h2>Demo visitors (${demos.length})</h2><p class="mute" style="margin-top:0">Trying a class. Removed automatically unless they join; their signed waiver is kept under Studio settings → Waivers kept.</p>${demos.map(u=>`<div class="card"><div class="row"><div class="sp"><b>${esc(fullName(u))}</b> <span class="tag" style="color:var(--or)">demo</span> ${hasHealth(u)?`<button class="sm sec" data-health="${u.id}" aria-label="Health notes"><span class="warn">⚠</span></button>`:''}<div class="mute">${esc(u.phone)} · signed up ${fmtDT(u.createdAt)} · removed ${fmtDT(demoExpiry(u))}</div></div>${waBtn(u.phone,`Hi ${u.name}, this is ${st.name}. Thanks for trying a class! `,'WhatsApp')}</div></div>`).join('')}`:''}<h2>Members</h2><p class="mute">${ms.length} members · ${unpaid} with payment outstanding for the current week/month. Tap “Mark paid” when someone pays cash, EFT or on the card machine.</p>${ms.map(u=>memberCard(u,true)).join('')||'<div class="card mute">No members yet. Share the app link so members can register at your studio.</div>'}`;
