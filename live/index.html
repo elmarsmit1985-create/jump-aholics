@@ -245,6 +245,7 @@ async function loadFull(){
   DB.vac=await q(sb.from('vacations').select('*').is('cancelled_at',null).gte('ends',dk(addDays(new Date(),-1))).order('starts')).catch(()=>[]);
   DB.waivers=o&&(frv||ownerHere)?await q(frv?sb.from('waiver_records').select('*').order('created_at',{ascending:false}):sb.from('waiver_records').select('*').eq('studio_id',sid).order('created_at',{ascending:false})).catch(()=>[]):[];
   DB.payArchive=o&&(frv||ownerHere)?await q(frv?sb.from('payment_archive').select('*').order('paid_at',{ascending:false}):sb.from('payment_archive').select('*').eq('studio_id',sid).order('paid_at',{ascending:false})).catch(()=>[]):[];
+  DB.bank=o?await q(sb.from('studio_bank').select('*')).catch(()=>[]):[];
   DB.packReq=o?await q(sb.from('pack_requests').select('*').eq('status','pending').order('created_at')).catch(()=>[]):[];
   me=session?user(session.user.id)||null:null;lastFull=Date.now();
   // a person can own one studio and coach at another: what they can do follows the studio they have selected
@@ -980,7 +981,7 @@ function payBlock(u){const pk=packOf(u);if(!pk)return'';const p=payOf(u,new Date
   if(p)return `<p class="mute" style="margin:.3rem 0 0">Paid ${R(p.amount)} by ${PM[p.method||'cash']} · ${fmtDT(p.at)}${p.ref?' · ref '+esc(p.ref):''}${u.debitOrder?'<br>Monthly debit order active':''}</p>`;
   const pref=u.payPref;
   return `<div class="row" style="margin-top:.6rem"><button class="${pref==='cash'?'yes':'sec'} sp" data-paypref="cash">${pref==='cash'?'✓ ':''}💵 Pay cash at studio</button><button class="${pref==='eft'?'yes':'sec'} sp" data-paypref="eft">${pref==='eft'?'✓ ':''}🏦 Pay by EFT</button></div>
-  ${pref?`<p class="mute" style="margin:.4rem 0 0">${pref==='cash'?`Bring ${R(pk.price)} cash to your next class. Your studio owner marks it as paid.`:`Pay ${R(pk.price)} by EFT using your name as reference. Your studio owner marks it as paid once it reflects.`}</p>`:''}
+  ${pref?`<p class="mute" style="margin:.4rem 0 0">${pref==='cash'?`Bring ${R(pk.price)} cash to your next class. Your studio owner marks it as paid.`:`Pay ${R(pk.price)} by EFT${(bankOf(u.studioId)||{}).reference?'':' using your name as reference'}. Your studio owner marks it as paid once it reflects.`}</p>${pref==='eft'?(()=>{const bk=bankRows(bankOf(u.studioId));return bk.length?`<div class="att" style="display:block;margin-top:.5rem"><b style="font-size:.9rem">Studio banking details</b>${bk.map(([k,v])=>`<div class="rcrow"><span class="mute">${k}</span><span>${esc(v)}</span></div>`).join('')}</div>`:`<p class="mute" style="margin:.4rem 0 0">Ask your studio for their banking details.</p>`})():''}`:''}
   <p class="mute" style="margin:.4rem 0 0">Card payments in the app are coming soon.</p>`}
 document.addEventListener('click',e=>{if(!me||me.role!=='attendee')return;
   const pp=e.target.closest('[data-paypref]');if(pp){const pk=packOf(me),m=pp.dataset.paypref;
@@ -991,6 +992,22 @@ function healthHist(u){return (u.health||[]).map(h=>`<div class="hist ${h.orig?'
 const PMW={cash:'Cash',eft:'EFT',pos:'Card machine',card:'Card'};
 const rcpt=id=>(DB.receipts||[]).find(r=>r.id===id);
 const R2=n=>'R'+(+n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g,' ');const fmtDY=d=>d.toLocaleDateString('en-ZA',{day:'numeric',month:'short',year:'numeric'});
+const BKTYPES=['Cheque / current','Savings','Business','Transmission'];
+function bankOf(sid){const b=(DB.bank||[]).find(x=>x.studio_id===sid);return b&&b.account_number?{bank:b.bank_name,holder:b.account_holder,account:b.account_number,branch:b.branch_code,type:b.account_type,reference:b.reference_note}:null}
+function bankRows(b){if(!b)return [];return [['Bank',b.bank],['Account holder',b.holder],['Account number',b.account],['Branch code',b.branch],['Account type',b.type],['Reference',b.reference]].filter(x=>x[1])}
+function bankCard(st){const b=(DB.bank||[]).find(x=>x.studio_id===st.id)||{};const v=k=>esc(b[k]||'');
+  return `<div class="card"><h3>Banking details (for EFT)</h3><p class="mute" style="margin-top:0">Shown to your members when they choose Pay by EFT, and printed on every proof of payment.</p>
+  <label for="bkn">Bank</label><input id="bkn" value="${v('bank_name')}" placeholder="e.g. FNB, Capitec, ABSA">
+  <label for="bkh">Account holder</label><input id="bkh" value="${v('account_holder')}" placeholder="Name on the account">
+  <label for="bka">Account number</label><input id="bka" inputmode="numeric" value="${v('account_number')}">
+  <div class="packrow" style="grid-template-columns:1fr 1fr"><div><label for="bkb">Branch code</label><input id="bkb" inputmode="numeric" value="${v('branch_code')}"></div><div><label for="bkt">Account type</label><select id="bkt"><option value="">—</option>${BKTYPES.map(t=>`<option ${b.account_type===t?'selected':''}>${t}</option>`).join('')}</select></div></div>
+  <label for="bkr">Payment reference for members</label><input id="bkr" value="${v('reference_note')||'Your name and surname'}">
+  <div class="err" id="bkerr"></div><button id="bkSave" style="width:100%;margin-top:.7rem">Save banking details</button>
+  ${b.updated_at?`<p class="mute" style="font-size:.8rem;margin:.5rem 0 0">Last saved ${fmtDT(b.updated_at)}. New details appear on proofs of payment from now on.</p>`:''}</div>`}
+document.addEventListener('click',e=>{if(!e.target.closest('#bkSave'))return;const g=id=>($('#'+id).value||'').trim();
+  const acc=g('bka').replace(/\s+/g,'');if(!g('bkn')||!g('bkh')||!acc)return $('#bkerr').textContent='Fill in the bank, account holder and account number.';
+  if(!/^\d{6,16}$/.test(acc))return $('#bkerr').textContent='The account number should be 6 to 16 digits.';
+  act(async()=>{await q(sb.from('studio_bank').upsert({studio_id:me.studioId,bank_name:g('bkn'),account_holder:g('bkh'),account_number:acc,branch_code:g('bkb').replace(/\s+/g,'')||null,account_type:g('bkt')||null,reference_note:g('bkr')||null,updated_at:new Date().toISOString(),updated_by:me.id}))},'Banking details saved')});
 async function receiptModal(id){let r=rcpt(id);if(!r){try{r=(await q(sb.from('receipts').select('*').eq('id',id)))[0]}catch(e){}}if(!r)return toast('Proof of payment not found');
   const row=(k,v)=>v?`<div class="rcrow"><span class="mute">${k}</span><span>${v}</span></div>`:'';
   modal(`<div class="rcpt"><div class="row" style="align-items:center;gap:.7rem;margin-bottom:.8rem"><img src="${LOGO}" alt="" style="width:46px;height:46px;border-radius:50%">
@@ -1003,6 +1020,7 @@ async function receiptModal(id){let r=rcpt(id);if(!r){try{r=(await q(sb.from('re
   ${row('Received from',esc(r.member_name))}${row('Contact',esc(r.member_phone||''))}${row('For',esc([r.pack_name,r.period_label].filter(Boolean).join(' · ')))}
   ${row('Method',PMW[r.method]||esc(r.method))}${row('EFT reference',esc(r.ref||''))}${row('Date received',fmtDY(new Date(r.paid_at)))}${row('Recorded by',esc(r.recorded_by_name||''))}
   ${r.cancelled_at?row('Cancelled',fmtDT(r.cancelled_at)):''}</div>
+  ${(()=>{const bk=bankRows(r.bank_details||bankOf(r.studio_id));return bk.length?`<div style="font-size:.9rem;margin-top:.7rem;border-top:1px solid var(--line);padding-top:.6rem"><b style="font-size:.85rem">Banking details for EFT payments</b>${bk.map(([k,v])=>row(k,esc(v))).join('')}</div>`:''})()}
   <p class="mute" style="font-size:.75rem;margin:.8rem 0 0">Confirms that ${esc(r.studio_name)} received the payment above. Proof of payment, not a tax invoice. Issued through the Jump-Aholics app.</p></div>
   <div class="row" style="gap:.5rem;margin-top:.8rem"><button class="sp" id="rcPdf">⬇ Save as PDF</button><button class="sp sec" id="rcShare">↗ Share</button></div>
   <button class="sec" style="width:100%;margin-top:.5rem" data-a="close">Close</button>`);
@@ -1023,6 +1041,8 @@ async function receiptPdf(r0){await loadJsPdf();const {jsPDF}=window.jspdf;const
   y+=6;d.setDrawColor(220);d.line(L,y,W-L,y);y+=8;d.setFontSize(10);
   [['Received from',r.member_name],['Contact',r.member_phone],['For',[r.pack_name,r.period_label].filter(Boolean).join(' · ')],['Method',PMW[r.method]||r.method],['EFT reference',r.ref],['Date received',fmtDY(new Date(r.paid_at))],['Recorded by',r.recorded_by_name],r.cancelled_at?['Cancelled',fmtDT(r.cancelled_at)]:null]
     .filter(x=>x&&x[1]).forEach(([k,v])=>{d.setFont('helvetica','normal');d.setTextColor(110);d.text(k,L,y);d.setTextColor(20);d.text(String(v),W-L,y,{align:'right'});y+=7});
+  {const bk=bankRows(r0.bank_details||bankOf(r0.studio_id));if(bk.length){y+=1;d.setDrawColor(220);d.line(L,y,W-L,y);y+=7;d.setFont('helvetica','bold');d.setTextColor(20);d.setFontSize(10);d.text('Banking details for EFT payments',L,y);y+=7;d.setFontSize(9.5);
+    bk.forEach(([k,v])=>{d.setFont('helvetica','normal');d.setTextColor(110);d.text(k,L,y);d.setTextColor(20);d.text(T(String(v)),W-L,y,{align:'right'});y+=6})}}
   y+=4;d.setFontSize(8);d.setTextColor(120);d.text(d.splitTextToSize(`Confirms that ${r.studio_name} received the payment above. Proof of payment, not a tax invoice. Issued through the Jump-Aholics app.`,W-2*L),L,y);
   const b=d.output('blob');return new File([b],`Proof of payment ${r.number}.pdf`,{type:'application/pdf'})}
 function receiptRows(list,showName){return list.map(r=>`<div class="att"><div class="sp"><b>${esc(r.number)}</b>${showName?` · ${esc(r.member_name)}`:''}<div class="mute">${R2(r.amount)} · ${PMW[r.method]||esc(r.method)} · ${fmtDY(new Date(r.paid_at))}${r.cancelled_at?' · <span style="color:var(--bad)">cancelled</span>':''}</div></div><button class="sm sec" data-receipt="${r.id}">View</button></div>`).join('')}
@@ -1264,7 +1284,7 @@ function editPackModal(id){
 function settingsView(){
   const st=studio(me.studioId),others=DB.studios.filter(s=>s.id!==st.id&&s.status==='active');
   const link=o=>DB.links.find(l=>(l.a===st.id&&l.b===o.id)||(l.b===st.id&&l.a===o.id));
-  $('#view').innerHTML=`<h2>Studio settings</h2>${pushCard()}${vacCard(st)}${receiptsCard(st.id)}
+  $('#view').innerHTML=`<h2>Studio settings</h2>${pushCard()}${vacCard(st)}${bankCard(st)}${receiptsCard(st.id)}
   <div class="card"><h3>Studio details</h3><label for="sdn">Studio name</label><input id="sdn" value="${esc(st.name)}"><label for="sdt">Town or suburb</label><input id="sdt" value="${esc(st.town)}">
   <label for="sda">Physical address</label><textarea id="sda" rows="2">${esc(st.address)}</textarea><label for="sdp">Studio contact number</label><input id="sdp" type="tel" value="${esc(st.phone)}">
   <button id="saveDet" style="margin-top:.6rem">Save details</button></div>
