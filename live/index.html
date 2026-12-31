@@ -738,8 +738,8 @@ function myTicketModal(id){const t=MYT.t.find(x=>x.id===id);if(!t)return;const r
 function newTicketModal(){let topic=me?'Booking':'Can\u2019t log in';const st=me&&studio(me.studioId);
   const who=me?`${esc(fullName(me))} · ${esc(({attendee:'Member',owner:'Studio owner',franchise:'Franchise owner',coach:'Coach',demo:'Demo visitor',pending_owner:'Co-owner (pending)',pending_coach:'Coach (pending)',pending_member:'Member (awaiting approval)'})[me.role]||me.role)}${st?' · '+esc(st.name):''} · ${esc(deviceInfo())}`:'';
   modal(`<h3 style="margin-top:0">Help and support</h3>${me?helpTabs('new'):''}
-  <p class="mute" style="margin:0 0 .8rem">Tell us what went wrong or what you need. ${me?'Our reply appears in your notifications and under My tickets, where you can answer it.':'We\u2019ll reply by email.'}</p>
-  ${me?'':`<label for="hpN">Your name</label><input id="hpN" autocomplete="name"><label for="hpE">Email</label><input id="hpE" type="email" autocomplete="email">`}
+  <p class="mute" style="margin:0 0 .8rem">Tell us what went wrong or what you need. ${me?'Our reply appears in your notifications and under My tickets, where you can answer it.':'We\u2019ll reply by email or contact you on your cell.'}</p>
+  ${me?'':`<label for="hpN">Your name</label><input id="hpN" autocomplete="name"><label for="hpE">Email</label><input id="hpE" type="email" autocomplete="email"><label for="hpP">Cell number</label><input id="hpP" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 082 123 4567">`}
   <label>What is it about?</label><div class="hgrid">${HELP_TOPICS.map(t=>`<button type="button" class="role ${t===topic?'on':''}" data-htopic="${esc(t)}"><b>${esc(t)}</b></button>`).join('')}</div>
   <label for="hpM">Your message</label><textarea id="hpM" rows="5" maxlength="3000" placeholder="What happened, and what were you trying to do?"></textarea>
   ${me?`<div class="mute" style="font-size:.8rem;margin:.5rem 0 0;line-height:1.45">Sent with your details so we can help faster: <b style="color:var(--ink)">${who}</b></div>`:''}
@@ -749,9 +749,9 @@ function newTicketModal(){let topic=me?'Booking':'Can\u2019t log in';const st=me
   $('#hpSend').onclick=async()=>{const v=id=>{const e=$(id);return e?e.value.trim():''};const er=t=>{$('#hpErr').textContent=t};
     if(!v('#hpM'))return er('Please type your message.');
     if(!me){if(!v('#hpN'))return er('Please give your name.');if(!v('#hpE'))return er('Please give your email address so we can reply.');
-      if(v('#hpE')&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('#hpE')))return er('That email address doesn\u2019t look right.')}
+      if(v('#hpE')&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('#hpE')))return er('That email address doesn\u2019t look right.');const ph=v('#hpP').replace(/[\s()-]/g,'');if(!ph)return er('Please give your cell number so we can contact you.');if(!/^(0\d{9}|\+27\d{9}|27\d{9})$/.test(ph))return er('That cell number doesn\u2019t look right. Use 10 digits, like 082 123 4567.')}
     const b=$('#hpSend');b.disabled=true;b.textContent='Sending…';
-    try{const ref=await q(sb.rpc('submit_support',{p_topic:topic.replace('\u2019',"'"),p_message:v('#hpM'),p_device:deviceInfo(),p_name:me?null:v('#hpN'),p_email:me?null:v('#hpE')||null,p_phone:me?null:v('#hpP')||null}));
+    try{const ref=await q(sb.rpc('submit_support',{p_topic:topic.replace('\u2019',"'"),p_message:v('#hpM'),p_device:deviceInfo(),p_name:me?null:v('#hpN'),p_email:me?null:v('#hpE')||null,p_phone:me?null:(v('#hpP').replace(/[\s()-]/g,'')||null)}));
       modal(`<h3 style="margin-top:0">Message sent</h3><div style="text-align:center;padding:.6rem 0 .2rem"><div style="font-size:2.6rem;line-height:1">✅</div>
       <p style="margin:.6rem 0 .3rem;font-weight:600">Thanks${me?', '+esc(me.name):''}. We've got your message.</p>
       <p class="mute" style="margin:0 0 1rem">${me?'Our reply will appear in your notifications':'We\u2019ll reply by email'}, usually within one working day. Reference: <b style="color:var(--ink)">${esc(ref)}</b></p></div>
